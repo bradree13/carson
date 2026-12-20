@@ -1,0 +1,857 @@
+# Carson — Technical Design Document
+
+**Project:** Carson (Big Trees Brewing Management System)  
+**Repository:** `skullcreak/carson`  
+**Version:** 1.0  
+**Date:** December 20, 2026  
+**Related Document:** [PRD.md](./PRD.md)
+
+---
+
+## 1. Programming Language & Technology Stack
+
+### Recommended Stack
+* **Backend Language & Framework:** **Python 3.12+** with **FastAPI**, **Pydantic v2**, and **SQLAlchemy 2.0 (async) / Alembic**, managed via **`uv`**.
+* **Database:** **SQLite 3** (WAL mode, `PRAGMA foreign_keys = ON`, single-file zero-admin storage).
+* **Frontend Language & Framework:** **TypeScript 5+**, **React 19**, **Vite**, **Tailwind CSS v4**, **TanStack Query**, and **`vite-plugin-pwa`** (Progressive Web App).
+* **Deployment Packaging:** FastAPI serves both the `/api/v1/*` REST API and the compiled static React PWA bundle (`frontend/dist`) from a **single lightweight process/container** on the local mini PC.
+
+### Architectural Rationale & Trade-Off Analysis
+
+| Option | Verdict | Rationale |
+|---|---|---|
+| **Python (FastAPI) + TypeScript (React PWA) + SQLite** *(Recommended)* | **Selected** | **Highest leverage across the entire workspace.** Aligns with Brad's existing Python/`uv` ecosystem (`boucher`, `rocky`, `wally`, `flowers`, `ccwd-mcp`) and React/TypeScript/Vite frontend familiarity (`gotabot/frontend`). Python excels at HTML/XML/JSON recipe scraping (AHA & Brewfather importers) and brewing math; React + Tailwind + PWA delivers a genuinely first-class mobile & laptop UX with Screen Wake Lock and local audio timers; SQLite gives ACID transactions and trivial single-file backups on a mini PC. |
+| **Rust (Axum) + React + SQLite** | Not Selected | Over-engineered for a single-user LAN brewing app; slower iteration on HTML scraping (AHA parser) and recipe import edge cases compared to Python (`httpx`, `beautifulsoup4`, `lxml`). |
+| **Node.js / Next.js Full-Stack** | Not Selected | Introduces SSR complexity unnecessary for a local LAN app, splits ecosystem away from Python/`uv`, and weakens direct reuse with Python MCP/automation scripts. |
+| **Python + HTMX / Server-Rendered HTML** | Not Selected | Simpler initially, but degrades on stateful interactive screens—specifically live recipe editing (real-time OG/IBU/SRM updates), multi-timer Brew Day dashboards with Wake Lock, and snappy offline-tolerant mobile Prep checklists. |
+
+---
+
+## 2. System Architecture
+
+```mermaid
+flowchart TB
+    subgraph Clients["Clients (LAN / Tailscale)"]
+        Laptop["Laptop / Desktop Browser\n(Sidebar Nav, Tables, Schedule Calendar)"]
+        Mobile["Mobile Phone / Tablet PWA\n(Bottom Tabs, Prep Pull Sheet, Brew Day Timers)"]
+    end
+
+    subgraph CarsonServer["Carson Server (Single Process on Mini PC)"]
+        Static["Static Asset Server\n(Compiled React PWA + Manifest)"]
+        API["FastAPI REST API\n(/api/v1/*)"]
+
+        subgraph CoreServices["Domain Services"]
+            BrewMath["Brewing Calculation Engine\n(OG/FG, Tinseth IBU, Morey SRM, Water/Mash)"]
+            Allocator["Inventory Allocator & Order Builder\n(Matching, Substitutions, Atomic Pull)"]
+            Importers["Recipe & Inventory Importers\n(Brewfather API/JSON, AHA Parser, BeerXML)"]
+            Cellar["Batch Lifecycle & Vessel Manager\n(Fermenters & Keg State Machine)"]
+        end
+
+        DB[("SQLite (WAL Mode)\ncarson.db")]
+    end
+
+    subgraph External["External & Local Integrations"]
+        BF["Brewfather API v2\n(One-Time / On-Demand Import)"]
+        AHA["AHA Website\n(homebrewersassociation.org)"]
+        Future["Future Phase 3 Hooks\n(Home Assistant / Tilt / Gotabot MCP)"]
+    end
+
+    Laptop <-->|HTTPS / HTTP| Static
+    Laptop <-->|JSON REST| API
+    Mobile <-->|HTTPS / HTTP| Static
+    Mobile <-->|JSON REST| API
+
+    API --> BrewMath
+    API --> Allocator
+    API --> Importers
+    API --> Cellar
+
+    Allocator --> DB
+    Importers --> DB
+    Cellar --> DB
+
+    Importers -.->|Import| BF
+    Importers -.->|Fetch & Parse| AHA
+    Future -.->|Webhook / API| API
+```
+
+---
+
+## 3. Canonical Units & Conversion Strategy
+
+Because Brewfather exports metric values (`kg`, `g`, `L`, `°C`), AHA publishes US Imperial (`lb`, `oz`, `gal`, `°F`), and Big Trees Brewing works with **Lovibond (`°L`)** and US Imperial (with optional metric hop weighing), **Carson strictly separates internal storage units from UI display units**:
+
+| Dimension | Canonical Storage Unit | Conversion Constants | Default US Display | Metric Display |
+|---|---|---|---|---|
+| **Mass (Grain / Hops / Misc)** | `grams (g)` (`REAL`) | `1 lb = 453.59237 g`<br>`1 oz = 28.349523125 g` | Grain: `lb` & `oz`<br>Hops: `oz` (or `g` override) | `kg` (grain) / `g` (hops) |
+| **Volume (Water / Batch / Keg)** | `milliliters (mL)` (`REAL`) | `1 US gal = 3785.411784 mL`<br>`1 qt = 946.352946 mL` | `gal` (2 decimals) | `L` (2 decimals) |
+| **Temperature** | `Celsius (°C)` (`REAL`) | `°F = (°C × 9/5) + 32` | `°F` (1 decimal) | `°C` (1 decimal) |
+| **Malt Color** | **Lovibond (`°L`)** (`REAL`) | `SRM ≈ 1.3546 × °L − 0.76`<br>`EBC = SRM × 1.97` | **`°L`** (ingredient), `SRM` (beer) | `EBC` or `°L` |
+| **Gravity** | Specific Gravity (`SG`, e.g., `1.068`) | `°P = -616.868 + 1111.14·SG - 630.272·SG² + 135.997·SG³` | `SG` (`1.068`) | `SG` or `°P` |
+| **Countable Units** | `count` (`REAL`) | Direct (`pkg`, `tablet`, `unit`, `vial`) | `pkg` / `unit` | `pkg` / `unit` |
+
+> **Design Rule:** Every numeric calculation in the backend operates solely on canonical units. Display formatting occurs exclusively in the frontend formatting layer using user preferences (`imperial`, `metric`, or `hybrid`).
+
+---
+
+## 4. Data Model & Data Types
+
+### 4.1 Entity Relationship Diagram
+
+```mermaid
+erDiagram
+    STORAGE_LOCATIONS ||--o{ INVENTORY_ITEMS : "houses"
+    VENDORS ||--o{ INVENTORY_ITEMS : "supplies"
+    VENDORS ||--o{ ORDER_ITEMS : "fulfilled_by"
+    INVENTORY_ITEMS ||--o{ INVENTORY_TRANSACTIONS : "audited_by"
+    INVENTORY_ITEMS ||--o{ INGREDIENT_ALIASES : "matched_via"
+    LIBRARY_RECIPES ||--o{ RECIPES : "promoted_to"
+    EQUIPMENT_PROFILES ||--o{ RECIPES : "default_for"
+    EQUIPMENT_PROFILES ||--o{ BATCHES : "used_by"
+    RECIPES ||--o{ BATCHES : "instantiated_as"
+    BATCHES ||--o{ BATCH_INGREDIENTS : "requires"
+    INVENTORY_ITEMS ||--o{ BATCH_INGREDIENTS : "allocated_to"
+    BATCHES ||--o{ ORDER_ITEMS : "generates"
+    BATCHES ||--o{ FERMENTATION_READINGS : "logs"
+    VESSELS ||--o{ BATCHES : "fermenter_or_keg"
+```
+
+### 4.2 Relational SQLite Schema (`DDL`)
+
+```sql
+PRAGMA foreign_keys = ON;
+PRAGMA journal_mode = WAL;
+
+-- ============================================================================
+-- 1. CONFIGURATION, EQUIPMENT & VESSELS
+-- ============================================================================
+
+CREATE TABLE equipment_profiles (
+    id                      TEXT PRIMARY KEY,          -- UUIDv7
+    name                    TEXT NOT NULL UNIQUE,      -- e.g. 'BrewZilla / RoboBrew 65L'
+    batch_size_ml           REAL NOT NULL,             -- Target volume into fermenter (e.g. 18927.06 = 5 gal)
+    boil_time_min           INTEGER NOT NULL DEFAULT 60,
+    boil_off_rate_ml_hr     REAL NOT NULL DEFAULT 3785.41, -- ~1.0 gal/hr
+    trub_chiller_loss_ml    REAL NOT NULL DEFAULT 1892.71, -- ~0.5 gal
+    mash_tun_deadspace_ml   REAL NOT NULL DEFAULT 3500.0,  -- BrewZilla false-bottom / under-pipe deadspace
+    grain_absorption_ml_g   REAL NOT NULL DEFAULT 1.0,     -- ~0.12 gal/lb ≈ 1.0 mL/g
+    water_to_grist_ml_g     REAL NOT NULL DEFAULT 3.13,    -- ~1.5 qt/lb
+    no_sparge               INTEGER NOT NULL DEFAULT 0,    -- 1 = Full-volume BIAB/AIO, 0 = Mash + Sparge
+    mash_efficiency_pct     REAL NOT NULL DEFAULT 80.0,
+    brewhouse_efficiency_pct REAL NOT NULL DEFAULT 75.0,
+    default_mash_out_temp_c REAL NOT NULL DEFAULT 75.56,   -- 168°F
+    default_sparge_temp_c   REAL NOT NULL DEFAULT 76.67,   -- 170°F
+    is_default              INTEGER NOT NULL DEFAULT 0,
+    notes                   TEXT DEFAULT '',
+    created_at              TEXT NOT NULL,
+    updated_at              TEXT NOT NULL
+);
+
+CREATE TABLE vessels (
+    id                      TEXT PRIMARY KEY,          -- UUIDv7
+    vessel_code             TEXT NOT NULL UNIQUE,      -- Human ID: 'FV-1', 'FV-2', 'KEG-01', 'KEG-02'
+    name                    TEXT NOT NULL,             -- e.g. 'FermZilla All Rounder 30L', 'Corny Keg #1'
+    vessel_type             TEXT NOT NULL CHECK (vessel_type IN ('fermenter', 'keg')),
+    capacity_ml             REAL NOT NULL,             -- e.g. 18927.06 mL (5 gal)
+    status                  TEXT NOT NULL DEFAULT 'available'
+                            CHECK (status IN ('available', 'in_use', 'cleaning', 'retired')),
+    tap_slot                TEXT,                      -- Optional for kegs: 'Tap 1', 'Tap 2', 'Conditioning'
+    notes                   TEXT DEFAULT '',
+    created_at              TEXT NOT NULL,
+    updated_at              TEXT NOT NULL
+);
+
+CREATE TABLE storage_locations (
+    id                      TEXT PRIMARY KEY,
+    name                    TEXT NOT NULL UNIQUE,      -- e.g. 'Grain Bin #1', 'Chest Freezer - Hops'
+    sort_order              INTEGER NOT NULL DEFAULT 0,-- Controls walk-order in Prep / Pull Sheet!
+    zone                    TEXT DEFAULT '',           -- 'Garage', 'Freezer', 'Brew Fridge'
+    notes                   TEXT DEFAULT ''
+);
+
+CREATE TABLE vendors (
+    id                      TEXT PRIMARY KEY,
+    name                    TEXT NOT NULL UNIQUE,      -- e.g. 'MoreBeer', 'Yakima Valley Hops'
+    website_url             TEXT DEFAULT '',
+    notes                   TEXT DEFAULT ''
+);
+
+-- ============================================================================
+-- 2. INVENTORY & AUDIT LEDGER
+-- ============================================================================
+
+CREATE TABLE inventory_items (
+    id                      TEXT PRIMARY KEY,
+    name                    TEXT NOT NULL,             -- Display name: 'Maris Otter Pale Ale'
+    normalized_name         TEXT NOT NULL,             -- Lowercase stripped key for matching
+    category                TEXT NOT NULL CHECK (category IN ('fermentable', 'hop', 'yeast', 'misc')),
+
+    -- Quantity & Canonical Unit
+    quantity                REAL NOT NULL DEFAULT 0.0, -- Stored in canonical unit (g, mL, or count)
+    unit_kind               TEXT NOT NULL CHECK (unit_kind IN ('mass_g', 'volume_ml', 'count')),
+    preferred_display_unit  TEXT,                      -- Optional override: 'lb', 'oz', 'g', 'pkg', 'unit'
+    reorder_threshold       REAL,                      -- Optional low-stock warning (canonical unit)
+
+    -- Required User Attributes
+    color_lovibond          REAL,                      -- Color in Lovibond (°L); primary for fermentables
+    location_id             TEXT REFERENCES storage_locations(id) ON DELETE SET NULL,
+    location_text           TEXT NOT NULL DEFAULT '',  -- Denormalized/freeform location for fast entry
+    vendor_id               TEXT REFERENCES vendors(id) ON DELETE SET NULL,
+    supplier_name           TEXT NOT NULL DEFAULT '',  -- e.g. 'MoreBeer'
+    supplier_url            TEXT NOT NULL DEFAULT '',  -- Direct product page URL for reordering
+
+    -- Category-Specific Brewing Attributes (Nullable by category)
+    fermentable_type        TEXT,                      -- 'grain', 'sugar', 'dry_extract', 'liquid_extract', 'adjunct'
+    potential_sg            REAL,                      -- e.g. 1.037 (37 PPG)
+    yield_pct               REAL,                      -- e.g. 80.0
+    maltster                TEXT,                      -- e.g. 'Crisp', 'Weyermann', 'Briess'
+
+    alpha_acid_pct          REAL,                      -- Hop AA% (e.g. 13.0)
+    beta_acid_pct           REAL,
+    hop_form                TEXT,                      -- 'pellet', 'whole', 'cryo'
+    crop_year               INTEGER,
+
+    yeast_form              TEXT,                      -- 'dry', 'liquid', 'slurry'
+    yeast_lab               TEXT,                      -- 'Fermentis', 'WLP', 'Omega'
+    yeast_code              TEXT,                      -- 'US-05', 'W-34/70'
+    attenuation_pct         REAL,                      -- e.g. 81.0
+    ferm_temp_min_c         REAL,
+    ferm_temp_max_c         REAL,
+
+    misc_type               TEXT,                      -- 'water_agent', 'fining', 'spice', 'flavor', 'other'
+    misc_use                TEXT,                      -- 'mash', 'boil', 'primary', 'secondary', 'kegging'
+
+    -- Metadata
+    best_before_date        TEXT,                      -- ISO date 'YYYY-MM-DD'
+    brewfather_id           TEXT UNIQUE,               -- Deduplication key for Brewfather sync
+    notes                   TEXT DEFAULT '',
+    created_at              TEXT NOT NULL,
+    updated_at              TEXT NOT NULL
+);
+
+CREATE INDEX idx_inventory_category ON inventory_items(category);
+CREATE INDEX idx_inventory_norm_name ON inventory_items(normalized_name);
+CREATE INDEX idx_inventory_location ON inventory_items(location_text);
+
+CREATE TABLE ingredient_aliases (
+    id                      TEXT PRIMARY KEY,
+    alias_normalized        TEXT NOT NULL,             -- e.g. 'pale malt 2 row'
+    category                TEXT NOT NULL CHECK (category IN ('fermentable', 'hop', 'yeast', 'misc')),
+    inventory_item_id       TEXT NOT NULL REFERENCES inventory_items(id) ON DELETE CASCADE,
+    UNIQUE(alias_normalized, category)
+);
+
+CREATE TABLE inventory_transactions (
+    id                      TEXT PRIMARY KEY,
+    inventory_item_id       TEXT NOT NULL REFERENCES inventory_items(id) ON DELETE CASCADE,
+    batch_id                TEXT REFERENCES batches(id) ON DELETE SET NULL,
+    batch_ingredient_id     TEXT,                      -- Enforces idempotent pull deductions
+    transaction_type        TEXT NOT NULL CHECK (transaction_type IN (
+                                'initial_import', 'manual_adjust', 'order_received',
+                                'batch_pull', 'batch_pull_reversal'
+                            )),
+    delta_quantity          REAL NOT NULL,             -- Negative for deduction, positive for addition
+    balance_after           REAL NOT NULL,
+    notes                   TEXT DEFAULT '',
+    created_at              TEXT NOT NULL
+);
+
+CREATE INDEX idx_inv_tx_item ON inventory_transactions(inventory_item_id, created_at DESC);
+CREATE INDEX idx_inv_tx_batch ON inventory_transactions(batch_id);
+
+-- ============================================================================
+-- 3. LIBRARY RECIPES (IMPORTED REFERENCE CATALOG) & ACTIVE RECIPES
+-- ============================================================================
+
+CREATE TABLE library_recipes (
+    id                      TEXT PRIMARY KEY,
+    name                    TEXT NOT NULL,
+    author                  TEXT DEFAULT '',
+    style_name              TEXT DEFAULT '',
+    style_category          TEXT DEFAULT '',
+    recipe_type             TEXT NOT NULL DEFAULT 'All Grain',
+    source_type             TEXT NOT NULL CHECK (source_type IN ('brewfather', 'aha', 'beerxml', 'beerjson', 'manual')),
+    source_external_id      TEXT,                      -- Brewfather recipe ID or canonical AHA URL
+    source_url              TEXT DEFAULT '',
+    batch_size_ml           REAL NOT NULL,
+    boil_time_min           INTEGER NOT NULL DEFAULT 60,
+    efficiency_pct          REAL NOT NULL DEFAULT 75.0,
+
+    -- Cached summary specs for fast catalog search/filtering
+    og                      REAL,
+    fg                      REAL,
+    abv_pct                 REAL,
+    ibu                     REAL,
+    color_srm               REAL,
+
+    -- Structured Recipe Payload (Canonical JSON validated by Pydantic RecipeSpec)
+    recipe_spec_json        TEXT NOT NULL,
+    raw_import_payload      TEXT,                      -- Original Brewfather JSON / AHA HTML excerpt
+    tags_json               TEXT NOT NULL DEFAULT '[]',
+    notes                   TEXT DEFAULT '',
+    imported_at             TEXT NOT NULL,
+    updated_at              TEXT NOT NULL,
+    UNIQUE(source_type, source_external_id)
+);
+
+CREATE TABLE recipes (
+    id                      TEXT PRIMARY KEY,
+    source_library_id       TEXT REFERENCES library_recipes(id) ON DELETE SET NULL,
+    equipment_profile_id    TEXT REFERENCES equipment_profiles(id) ON DELETE SET NULL,
+    name                    TEXT NOT NULL,
+    author                  TEXT DEFAULT 'Big Trees Brewing',
+    style_name              TEXT DEFAULT '',
+    recipe_type             TEXT NOT NULL DEFAULT 'All Grain',
+    status                  TEXT NOT NULL DEFAULT 'active'
+                            CHECK (status IN ('active', 'house_regular', 'seasonal', 'archived')),
+    batch_size_ml           REAL NOT NULL,
+    boil_time_min           INTEGER NOT NULL DEFAULT 60,
+    efficiency_pct          REAL NOT NULL DEFAULT 75.0,
+
+    -- Calculated summary specs
+    og                      REAL NOT NULL,
+    fg                      REAL NOT NULL,
+    abv_pct                 REAL NOT NULL,
+    ibu                     REAL NOT NULL,
+    color_srm               REAL NOT NULL,
+
+    -- Editable Structured Recipe Payload (Canonical JSON validated by Pydantic RecipeSpec)
+    recipe_spec_json        TEXT NOT NULL,
+    tags_json               TEXT NOT NULL DEFAULT '[]',
+    rating                  INTEGER CHECK (rating BETWEEN 1 AND 5),
+    notes                   TEXT DEFAULT '',
+    created_at              TEXT NOT NULL,
+    updated_at              TEXT NOT NULL
+);
+
+-- ============================================================================
+-- 4. BATCHES, BREWING RECIPE ALLOCATIONS, ORDERS & FERMENTATION LOGS
+-- ============================================================================
+
+CREATE TABLE batches (
+    id                      TEXT PRIMARY KEY,
+    batch_number            INTEGER NOT NULL UNIQUE,   -- Sequential human number (e.g. 1, 2, 42 -> BTB-042)
+    name                    TEXT NOT NULL,
+    recipe_id               TEXT REFERENCES recipes(id) ON DELETE SET NULL,
+    equipment_profile_id    TEXT NOT NULL REFERENCES equipment_profiles(id),
+
+    -- Lifecycle Stage
+    status                  TEXT NOT NULL DEFAULT 'scheduled' CHECK (status IN (
+                                'scheduled',     -- On brew calendar
+                                'converting',    -- Reconciling inventory / ordering shortages
+                                'ready_to_prep', -- All ingredients available in stock
+                                'prepped',       -- Ingredients weighed, pulled & deducted from inventory
+                                'brewing',       -- Active brew day
+                                'fermenting',    -- In fermenter (fermenter_vessel_id occupied)
+                                'serving',       -- Packaged in keg (keg_vessel_id occupied)
+                                'completed',     -- Keg kicked / archived
+                                'cancelled'
+                            )),
+
+    -- Schedule & Milestone Dates (ISO-8601)
+    scheduled_brew_date     TEXT,                      -- 'YYYY-MM-DD'
+    prepped_at              TEXT,
+    inventory_deducted_at   TEXT,                      -- Non-null once Prep deduction commits
+    brewed_at               TEXT,
+
+    -- Frozen Snapshot of Recipe & Calculated Brew Day Plan
+    brewing_spec_json       TEXT NOT NULL,             -- Snapshot RecipeSpec (reflects substitutions & AA% tweaks)
+    brew_day_plan_json      TEXT NOT NULL,             -- Calculated water vols, strike/mash/mash-out/sparge/hop plan
+
+    -- Target vs. Actual Brew Day Measurements
+    target_og               REAL,
+    target_fg               REAL,
+    target_ibu              REAL,
+    target_color_srm        REAL,
+    target_abv_pct          REAL,
+    actual_preboil_sg       REAL,
+    actual_preboil_vol_ml   REAL,
+    actual_og               REAL,
+    actual_fermenter_vol_ml REAL,
+    actual_mash_temp_c      REAL,
+    actual_mash_ph          REAL,
+
+    -- Fermentation Tracking (Required: Fermenter ID + Start Date)
+    fermenter_vessel_id     TEXT REFERENCES vessels(id) ON DELETE SET NULL,
+    fermenter_code_snapshot TEXT,                      -- Preserves ID e.g. 'FV-1' even if vessel renamed later
+    fermentation_started_at TEXT,                      -- ISO date/timestamp
+    fermentation_ended_at   TEXT,
+    target_ferm_temp_c      REAL,
+
+    -- Serving / Packaging Tracking (Required: Keg ID + Date Kegged)
+    keg_vessel_id           TEXT REFERENCES vessels(id) ON DELETE SET NULL,
+    keg_code_snapshot       TEXT,                      -- Preserves ID e.g. 'KEG-03'
+    kegged_at               TEXT,                      -- ISO date/timestamp
+    actual_fg               REAL,
+    actual_abv_pct          REAL,
+    carbonation_vol_co2     REAL,
+    kicked_at               TEXT,                      -- When keg emptied -> moves batch to 'completed'
+
+    brew_day_notes          TEXT DEFAULT '',
+    tasting_notes           TEXT DEFAULT '',
+    created_at              TEXT NOT NULL,
+    updated_at              TEXT NOT NULL
+);
+
+CREATE INDEX idx_batches_status ON batches(status);
+CREATE INDEX idx_batches_schedule ON batches(scheduled_brew_date);
+
+CREATE TABLE batch_ingredients (
+    id                      TEXT PRIMARY KEY,
+    batch_id                TEXT NOT NULL REFERENCES batches(id) ON DELETE CASCADE,
+    category                TEXT NOT NULL CHECK (category IN ('fermentable', 'hop', 'yeast', 'misc')),
+    recipe_ingredient_name  TEXT NOT NULL,             -- Original name from recipe
+    required_quantity       REAL NOT NULL,             -- Canonical unit (g, mL, or count)
+    unit_kind               TEXT NOT NULL CHECK (unit_kind IN ('mass_g', 'volume_ml', 'count')),
+
+    -- Inventory Mapping & Substitution
+    inventory_item_id       TEXT REFERENCES inventory_items(id) ON DELETE SET NULL,
+    allocation_status       TEXT NOT NULL DEFAULT 'unmatched' CHECK (allocation_status IN (
+                                'matched',       -- Exact or alias match, sufficient stock
+                                'substituted',   -- Brewer chose an alternate in-stock item
+                                'shortage',      -- Matched item exists, but stock < required
+                                'unmatched'      -- Not in inventory -> needs order or substitution
+                            )),
+    shortage_quantity       REAL NOT NULL DEFAULT 0.0,
+
+    -- Brewing Metadata Snapshot (for Pull Sheet & Brew Day Schedule)
+    color_lovibond          REAL,
+    alpha_acid_pct          REAL,
+    stage                   TEXT DEFAULT '',           -- 'mash', 'boil', 'hopstand', 'dry_hop', 'primary'
+    addition_time_min       REAL,                      -- e.g. 60, 15, 1, 0
+    addition_temp_c         REAL,                      -- e.g. 80°C for hopstand
+    location_snapshot       TEXT DEFAULT '',           -- Copied from inventory_item for fast Prep sheet
+
+    -- Prep / Pull State
+    pulled                  INTEGER NOT NULL DEFAULT 0,
+    actual_pulled_quantity  REAL,                      -- Defaults to required_quantity when checked off
+    pulled_at               TEXT
+);
+
+CREATE INDEX idx_batch_ing_batch ON batch_ingredients(batch_id);
+
+CREATE TABLE order_items (
+    id                      TEXT PRIMARY KEY,
+    batch_id                TEXT REFERENCES batches(id) ON DELETE SET NULL,
+    batch_ingredient_id     TEXT REFERENCES batch_ingredients(id) ON DELETE SET NULL,
+    inventory_item_id       TEXT REFERENCES inventory_items(id) ON DELETE SET NULL,
+    ingredient_name         TEXT NOT NULL,
+    category                TEXT NOT NULL CHECK (category IN ('fermentable', 'hop', 'yeast', 'misc')),
+    quantity_needed         REAL NOT NULL,             -- Canonical unit
+    quantity_to_order       REAL NOT NULL,             -- User may round up to vendor pack size (e.g. 1 lb / 10 lb)
+    unit_kind               TEXT NOT NULL CHECK (unit_kind IN ('mass_g', 'volume_ml', 'count')),
+    vendor_id               TEXT REFERENCES vendors(id) ON DELETE SET NULL,
+    supplier_name           TEXT NOT NULL DEFAULT 'Unassigned Vendor',
+    supplier_url            TEXT NOT NULL DEFAULT '',
+    status                  TEXT NOT NULL DEFAULT 'needed'
+                            CHECK (status IN ('needed', 'ordered', 'received', 'cancelled')),
+    ordered_at              TEXT,
+    received_at             TEXT,
+    notes                   TEXT DEFAULT '',
+    created_at              TEXT NOT NULL,
+    updated_at              TEXT NOT NULL
+);
+
+CREATE TABLE fermentation_readings (
+    id                      TEXT PRIMARY KEY,
+    batch_id                TEXT NOT NULL REFERENCES batches(id) ON DELETE CASCADE,
+    recorded_at             TEXT NOT NULL,
+    gravity_sg              REAL,
+    temperature_c           REAL,
+    source                  TEXT NOT NULL DEFAULT 'manual'
+                            CHECK (source IN ('manual', 'tilt', 'rapt_pill', 'ispindel', 'home_assistant')),
+    notes                   TEXT DEFAULT ''
+);
+
+CREATE INDEX idx_ferm_readings_batch ON fermentation_readings(batch_id, recorded_at);
+
+CREATE TABLE app_settings (
+    key                     TEXT PRIMARY KEY,
+    value_json              TEXT NOT NULL,
+    updated_at              TEXT NOT NULL
+);
+```
+
+### 4.3 Domain Data Types (Python Pydantic v2 & TypeScript Mirror)
+
+Using Pydantic v2 on the backend allows auto-generating an OpenAPI 3.1 schema, from which TypeScript interfaces are generated (`openapi-typescript`) so backend and frontend types can **never drift**.
+
+#### Core Canonical Structures (TypeScript Representation)
+
+```typescript
+export type IngredientCategory = 'fermentable' | 'hop' | 'yeast' | 'misc';
+export type UnitKind = 'mass_g' | 'volume_ml' | 'count';
+export type UnitSystem = 'imperial' | 'metric' | 'hybrid';
+
+export type BatchStatus =
+  | 'scheduled'
+  | 'converting'
+  | 'ready_to_prep'
+  | 'prepped'
+  | 'brewing'
+  | 'fermenting'
+  | 'serving'
+  | 'completed'
+  | 'cancelled';
+
+export interface InventoryItem {
+  id: string;
+  name: string;
+  category: IngredientCategory;
+  quantity: number;               // Canonical unit
+  reservedQuantity: number;       // Computed from scheduled/converting/ready_to_prep batches
+  availableQuantity: number;      // quantity - reservedQuantity
+  unitKind: UnitKind;
+  preferredDisplayUnit?: string;
+  colorLovibond?: number | null;  // °L (Fermentables)
+  locationText: string;           // Physical storage location
+  supplierName: string;           // Vendor name
+  supplierUrl: string;            // Direct reorder product link
+  // Category-specific brewing metadata
+  fermentableType?: 'grain' | 'sugar' | 'dry_extract' | 'liquid_extract' | 'adjunct';
+  potentialSg?: number;
+  yieldPct?: number;
+  alphaAcidPct?: number;
+  hopForm?: 'pellet' | 'whole' | 'cryo';
+  cropYear?: number;
+  yeastForm?: 'dry' | 'liquid' | 'slurry';
+  attenuationPct?: number;
+  fermTempMinC?: number;
+  fermTempMaxC?: number;
+  miscType?: 'water_agent' | 'fining' | 'spice' | 'flavor' | 'other';
+  bestBeforeDate?: string | null;
+}
+
+export interface RecipeSpec {
+  fermentables: Array<{
+    name: string;
+    amountG: number;
+    colorLovibond: number;        // °L
+    potentialSg: number;          // e.g. 1.037
+    type: 'grain' | 'sugar' | 'dry_extract' | 'liquid_extract' | 'adjunct';
+    addAfterBoil?: boolean;
+  }>;
+  hops: Array<{
+    name: string;
+    amountG: number;
+    alphaAcidPct: number;
+    form: 'pellet' | 'whole' | 'cryo';
+    use: 'first_wort' | 'boil' | 'flameout' | 'hopstand' | 'dry_hop';
+    timeMin?: number;             // Minutes in boil or hopstand
+    tempC?: number;               // Hopstand temp (e.g. 80°C)
+    dryHopDay?: number;           // Day of fermentation
+  }>;
+  yeasts: Array<{
+    name: string;
+    lab?: string;
+    code?: string;
+    amountCount: number;          // e.g. 1.0 pkg
+    form: 'dry' | 'liquid' | 'slurry';
+    attenuationPct: number;
+    minTempC?: number;
+    maxTempC?: number;
+  }>;
+  miscs: Array<{
+    name: string;
+    amount: number;
+    unitKind: UnitKind;
+    use: 'mash' | 'boil' | 'primary' | 'secondary' | 'kegging';
+    timeMin?: number;
+    type: string;
+  }>;
+  mashSteps: Array<{
+    name: string;                 // e.g. 'Saccharification', 'Mash Out'
+    stepType: 'infusion' | 'temperature' | 'decoction' | 'mash_out';
+    targetTempC: number;
+    durationMin: number;
+  }>;
+  fermentationSteps: Array<{
+    name: string;                 // e.g. 'Primary', 'Diacetyl Rest', 'Cold Crash'
+    targetTempC: number;
+    durationDays: number;
+  }>;
+  boilTimeMin: number;
+  carbonationVolCo2: number;
+}
+
+export interface BrewDayPlan {
+  totalGrainMassG: number;
+  strikeWaterMl: number;
+  strikeWaterTempC: number;
+  spargeWaterMl: number;
+  spargeWaterTempC: number;
+  totalWaterMl: number;
+  preBoilVolumeMl: number;
+  preBoilGravitySg: number;
+  postBoilVolumeMl: number;
+  fermenterVolumeMl: number;
+  mashSteps: Array<{
+    name: string;
+    targetTempC: number;
+    durationMin: number;
+    isMashOut: boolean;
+  }>;
+  boilTimeline: Array<{
+    offsetFromEndMin: number;     // 60, 15, 1, 0
+    stage: string;
+    ingredientName: string;
+    amount: number;
+    unitKind: UnitKind;
+    tempC?: number;
+  }>;
+  pitchTempC: number;
+  fermentationSchedule: Array<{
+    name: string;
+    targetTempC: number;
+    durationDays: number;
+  }>;
+}
+```
+
+---
+
+## 5. Brewing Calculation Engine
+
+All calculations live in a pure, side-effect-free module (`backend/carson/engine/brewing.py`) with 100% unit test coverage verified against known Brewfather outputs (e.g., Big Trees Brewing's *Sunset Red Ale* and *Falling Leaf Lager*).
+
+### 5.1 Gravity, Efficiency & ABV
+* **Gravity Points per Fermentable:**
+  $$\text{Points}_i = (\text{potential\_sg}_i - 1.0) \times 1000 \times \text{mass\_lb}_i$$
+* **Original Gravity (`OG`):**
+  $$\text{OG} = 1.0 + \frac{\sum (\text{Points}_i \times \eta_i)}{1000 \times V_{\text{batch, gal}}}$$
+  where $\eta_i = \text{brewhouse\_efficiency}$ for mashed grains and $\eta_i = 1.0$ for sugars/extracts.
+* **Final Gravity (`FG`):**
+  $$\text{FG} = 1.0 + (\text{OG} - 1.0) \times (1 - \text{attenuation\_fraction})$$
+* **ABV (Standard Alternate Formula for accuracy across high-gravity Imperial Stouts):**
+  $$\text{ABV\%} = \frac{76.08 \times (\text{OG} - \text{FG})}{1.775 - \text{OG}} \times \frac{\text{FG}}{0.794}$$
+
+### 5.2 Malt Color (Lovibond `°L` → Morey SRM)
+* **Malt Color Units (`MCU`):**
+  $$\text{MCU} = \sum \frac{\text{mass\_lb}_i \times \text{color\_lovibond}_i}{V_{\text{batch, gal}}}$$
+* **Morey SRM:**
+  $$\text{SRM} = 1.4922 \times \text{MCU}^{0.6859}$$
+  *(When importing Brewfather data expressed in EBC, Carson converts to Lovibond via $\text{SRM} = \text{EBC} / 1.97$ and $^{\circ}\text{L} = (\text{SRM} + 0.76) / 1.3546$.)*
+
+### 5.3 Bitterness (Tinseth IBU with Hopstand Support)
+* **Bigness Factor:** $f_G = 1.65 \times 0.000125^{(G_{\text{boil}} - 1.0)}$
+* **Boil Time Factor:** $f_T = \frac{1 - e^{-0.04 \times t_{\text{min}}}}{4.15}$
+* **Utilization:** $U = f_G \times f_T \times k_{\text{form}}$ (where $k_{\text{form}} = 1.10$ for pellets, $1.00$ for whole leaf).
+* **Hopstand / Whirlpool Utilization:** Scaled by an Arrhenius temperature factor for sub-boiling additions (e.g., `80°C / 176°F` yields ~40% of boiling utilization rate).
+* **IBU per Addition:**
+  $$\text{IBU}_i = \frac{U_i \times \text{mass\_g}_i \times \text{AA\%}_i \times 10}{V_{\text{post\_boil, L}}}$$
+
+### 5.4 Brew Day Water & Strike Temperature Plan (AIO / BrewZilla Aware)
+1. **Post-Boil Volume:** $V_{\text{post}} = V_{\text{batch}} + V_{\text{trub\_loss}}$
+2. **Pre-Boil Volume:** $V_{\text{pre}} = V_{\text{post}} + \left(\text{boil\_off\_rate} \times \frac{t_{\text{boil}}}{60}\right)$
+3. **Grain Absorption Loss:** $V_{\text{abs}} = M_{\text{grain, g}} \times \text{grain\_absorption\_ml\_g}$
+4. **Total Water Needed:** $V_{\text{total}} = V_{\text{pre}} + V_{\text{abs}}$
+5. **Strike vs. Sparge Split:**
+   * If `no_sparge == true`: $V_{\text{strike}} = V_{\text{total}}$, $V_{\text{sparge}} = 0$.
+   * Otherwise: $V_{\text{strike}} = (M_{\text{grain, g}} \times \text{water\_to\_grist\_ml\_g}) + V_{\text{mash\_tun\_deadspace}}$, clamped to $\le V_{\text{total}}$, and $V_{\text{sparge}} = \max(0, V_{\text{total}} - V_{\text{strike}})$.
+6. **Strike Water Temperature** (Palmer infusion formula, default grain temp $T_{\text{grain}} = 20^{\circ}\text{C} / 68^{\circ}\text{F}$):
+   $$T_{\text{strike, °F}} = \frac{0.2}{R_{\text{qt/lb}}} \times (T_{\text{mash, °F}} - T_{\text{grain, °F}}) + T_{\text{mash, °F}}$$
+   where $R_{\text{qt/lb}}$ is the mash thickness in quarts per pound of grain.
+7. **Mash-Out:** Automatically appended if not already defined in the recipe's mash steps, using `equipment.default_mash_out_temp_c` (`75.56°C / 168°F` for 10 min).
+
+---
+
+## 6. Key Workflow Algorithms
+
+### 6.1 Recipe-to-Brewing-Recipe Conversion & Allocation
+When `POST /api/v1/batches` creates a batch from a Recipe:
+1. **Snapshot:** Clone `recipe.recipe_spec_json` scaled to the selected `equipment_profile_id`.
+2. **Available Stock Calculation:** For every inventory item, compute:
+   $$\text{available} = \text{quantity} - \sum_{\text{other active unpulled batches}} \text{allocated\_qty}$$
+3. **3-Tier Ingredient Matching:**
+   * **Tier 1 (Exact / Alias):** Match `normalized_name` against `inventory_items.normalized_name` or `ingredient_aliases.alias_normalized` within the same category.
+   * **Tier 2 (Attribute-Assisted Suggestions):** If unmatched, return top 3 in-stock candidates ranked by category + token overlap + Lovibond proximity (for malts within $\pm 5^{\circ}\text{L}$) or AA% / style match (for hops/yeast).
+   * **Tier 3 (Shortage / Unmatched):** Compute `shortage_quantity = max(0, required - available)` and flag the line item for the **Order List**.
+4. **Live Substitution & AA% Recalculation:**
+   * When the brewer clicks **"Substitute"** on a batch ingredient (and optionally checks *"Remember this substitution for future batches"* to save an `ingredient_alias`):
+     * For **hops**: Offer one-click **"Auto-adjust weight for target IBU"** ($m_{\text{new}} = m_{\text{orig}} \times \frac{\text{AA}_{\text{orig}}}{\text{AA}_{\text{stock}}}$).
+     * For **fermentables**: Update Lovibond `°L` and potential SG from the chosen stock item and immediately recalculate batch `OG`, `SRM`, and `BrewDayPlan`.
+
+### 6.2 Vendor-Grouped Order List & Receiving
+* `POST /api/v1/batches/{id}/generate-orders` (or multi-batch `POST /api/v1/orders/generate` across all scheduled batches) aggregates shortages by `(inventory_item_id or normalized_name)`.
+* Groups output by `supplier_name`, preserving direct clickable `supplier_url`.
+* `POST /api/v1/orders/{id}/receive`:
+  * Runs inside a single SQLite transaction:
+    1. Marks `order_items.status = 'received'`, `received_at = now`.
+    2. Increments `inventory_items.quantity += quantity_received` (or creates the new `inventory_items` row with the vendor & URL if it was previously unmatched).
+    3. Appends an `order_received` row to `inventory_transactions`.
+    4. Re-runs allocation status on affected scheduled batches (automatically promoting `converting` → `ready_to_prep` when zero shortages remain).
+
+### 6.3 Atomic Prep / Pull Sheet Inventory Deduction
+* The Prep UI sorts `batch_ingredients` by `storage_locations.sort_order`, then `location_snapshot`, then `category`.
+* As the brewer weighs each ingredient on mobile, `PATCH /api/v1/batches/{id}/ingredients/{ing_id}/pull` persists `pulled = 1` and `actual_pulled_quantity`.
+* Clicking **"Commit Pulled Ingredients & Deduct Inventory"** calls `POST /api/v1/batches/{id}/commit-prep`:
+  * Executes inside an `IMMEDIATE` SQLite transaction:
+    1. Guard: If `batch.inventory_deducted_at IS NOT NULL`, return `409 Conflict` (prevents double-deduction on flaky Wi-Fi retries).
+    2. For each pulled `batch_ingredient` linked to an `inventory_item_id`:
+       * Deduct `actual_pulled_quantity` (clamping warning if it goes slightly negative due to scale variance, never blocking brew day).
+       * Insert `inventory_transactions` row (`transaction_type = 'batch_pull'`, `delta_quantity = -qty`).
+    3. Set `batch.status = 'prepped'`, `batch.inventory_deducted_at = now`.
+* `POST /api/v1/batches/{id}/undo-prep` reverses every `batch_pull` transaction for that batch with matching `batch_pull_reversal` ledger entries and clears `inventory_deducted_at`.
+
+### 6.4 Vessel State Machine (Fermenters & Kegs)
+* **Start Fermentation (`POST /api/v1/batches/{id}/start-fermentation`):**
+  * Validates chosen `fermenter_vessel_id` has `vessel_type = 'fermenter'` and `status = 'available'`.
+  * Atomically sets vessel `status = 'in_use'`, sets batch `status = 'fermenting'`, records `fermenter_vessel_id`, `fermenter_code_snapshot`, and `fermentation_started_at`.
+* **Package to Keg (`POST /api/v1/batches/{id}/keg`):**
+  * Validates chosen `keg_vessel_id` has `vessel_type = 'keg'` and `status = 'available'`.
+  * Atomically releases previous `fermenter_vessel_id` (`status = 'cleaning'` or `'available'` per user checkbox), marks `keg_vessel_id` as `'in_use'`, sets batch `status = 'serving'`, records `kegged_at`, `actual_fg`, and computes `actual_abv_pct`.
+* **Mark Keg Kicked (`POST /api/v1/batches/{id}/kick`):**
+  * Atomically releases `keg_vessel_id` (`status = 'cleaning'` or `'available'`), sets `kicked_at`, and moves batch to `status = 'completed'`.
+
+---
+
+## 7. Recipe & Inventory Importer Architecture
+
+All importers output a standardized **`ImportPreviewResponse`** so the UI renders a unified verification screen before committing to the database.
+
+### 7.1 Brewfather Importer (`backend/carson/importers/brewfather.py`)
+1. **Brewfather API v2 Direct Sync:**
+   * Authenticates via HTTP Basic Auth (`user_id:api_key`, stored server-side in `app_settings` / `.env`, never sent to browser).
+   * Endpoints:
+     * `GET https://api.brewfather.app/v2/recipes?complete=true&limit=50` (paginates via `start_after` cursor)
+     * `GET https://api.brewfather.app/v2/inventory/fermentables`, `/hops`, `/yeasts`, `/miscs`
+   * Maps Brewfather metric fields directly into Carson canonical units (`kg → g`, `L → mL`, `EBC → °L`, `°C → °C`), preserving `brewfather_id` for idempotent re-imports.
+2. **Brewfather JSON / BeerXML 1.0 / BeerJSON 1.0 File Upload:**
+   * Enables offline bulk migration even after a Brewfather subscription is canceled.
+
+### 7.2 American Homebrewers Association (AHA) Importer (`backend/carson/importers/aha.py`)
+AHA recipe pages (`homebrewersassociation.org/homebrew-recipe/...`) embed recipe metadata in structured HTML sections (and/or BeerXML links for members). Carson implements a resilient **3-stage parsing pipeline**:
+1. **Fetch & Extract:**
+   * Fetch URL via `httpx` with clean headers and timeout (10s), OR accept uploaded `.html` / `.xml` / pasted recipe text if a page is member-gated.
+2. **Multi-Strategy Parser:**
+   * Strategy A: Parse embedded `application/ld+json` (`@type: Recipe`) or BeerXML download link if present.
+   * Strategy B: Parse AHA HTML DOM selectors (recipe stats block: OG/FG/IBU/SRM/Batch Size; ingredient bullet lists split into Fermentables, Hops, Yeast, Misc; mash & boil directions).
+   * Strategy C: Regex + unit normalizer (e.g., `"10 lb. (4.54 kg) American 2-row pale malt"`, `"1.5 oz. (43 g) Cascade pellets, 6% a.a. (60 min)"`) converting US/metric strings into canonical `RecipeSpec` entries with default Lovibond lookup from a bundled standard malt reference table (e.g., `2-Row → 2.0°L`, `Crystal 60L → 60.0°L`, `Roasted Barley → 300.0°L`).
+3. **Confidence & Interactive Review:**
+   * Any line that couldn't be parsed with high confidence (e.g., missing AA% or Lovibond) is highlighted in amber inside the **Import Preview Modal** so the brewer fixes it in seconds before saving to `library_recipes`.
+
+---
+
+## 8. REST API Specification (`/api/v1`)
+
+| Domain | Method & Path | Purpose |
+|---|---|---|
+| **Dashboard** | `GET /api/v1/dashboard` | Active fermenters, active kegs, next scheduled batches, open order counts, low-stock alerts |
+| **Library** | `GET /api/v1/library` | Search/filter Library recipes |
+| | `POST /api/v1/library/import/brewfather-api` | Pull & preview/commit recipes from Brewfather API |
+| | `POST /api/v1/library/import/aha-url` | Fetch & parse AHA URL into preview payload |
+| | `POST /api/v1/library/import/file` | Parse uploaded Brewfather JSON, BeerXML, BeerJSON, or AHA HTML |
+| | `POST /api/v1/library` | Commit verified import into `library_recipes` |
+| | `POST /api/v1/library/{id}/promote` | Clone Library recipe into active `recipes` table |
+| **Recipes** | `GET /api/v1/recipes` | List curated recipes with live inventory readiness summary |
+| | `POST /api/v1/recipes` / `PUT /api/v1/recipes/{id}` | Create or update recipe (auto-recalculates OG/FG/IBU/SRM/ABV) |
+| | `POST /api/v1/recipes/calculate` | Stateless live math preview for recipe editor |
+| | `POST /api/v1/recipes/{id}/scale` | Scale recipe to target batch volume & equipment efficiency |
+| **Inventory** | `GET /api/v1/inventory` | List items (filter by `category`, `location`, `vendor`, `q`, `low_stock`), includes `reserved` & `available` |
+| | `POST /api/v1/inventory` / `PATCH /api/v1/inventory/{id}` | Create or edit item (Name, °L, Location, Supplier URL, Specs) |
+| | `POST /api/v1/inventory/{id}/adjust` | Quick stock adjustment with ledger entry |
+| | `GET /api/v1/inventory/{id}/transactions` | View audit trail for an item |
+| | `POST /api/v1/inventory/import/brewfather` | Import inventory items from Brewfather API/JSON |
+| **Batches** | `GET /api/v1/batches` | List batches (filter by status, date range for Calendar view) |
+| | `POST /api/v1/batches` | Schedule new batch from Recipe + Equipment Profile (auto-reconciles inventory) |
+| | `GET /api/v1/batches/{id}` | Full batch state, Brewing Recipe, allocations, BrewDayPlan, readings |
+| | `PATCH /api/v1/batches/{id}` | Update schedule date, brew-day actuals, notes |
+| | `POST /api/v1/batches/{id}/ingredients/{ing_id}/substitute` | Swap ingredient with in-stock item + optional AA% auto-scale & alias save |
+| | `PATCH /api/v1/batches/{id}/ingredients/{ing_id}/pull` | Mark ingredient weighed/pulled on Prep sheet |
+| | `POST /api/v1/batches/{id}/commit-prep` | Atomically deduct pulled ingredients from inventory |
+| | `POST /api/v1/batches/{id}/undo-prep` | Reverse batch pull ledger entries |
+| | `POST /api/v1/batches/{id}/start-fermentation` | Assign Fermenter ID & start date |
+| | `POST /api/v1/batches/{id}/readings` | Log gravity/temp reading (manual or telemetry webhook) |
+| | `POST /api/v1/batches/{id}/keg` | Assign Keg ID, kegged date, FG & release fermenter |
+| | `POST /api/v1/batches/{id}/kick` | Record kicked date, release keg & complete batch |
+| **Orders** | `GET /api/v1/orders` | Vendor-grouped order list across batches |
+| | `POST /api/v1/orders/generate` | Generate order items from shortage(s) of selected batch(es) |
+| | `POST /api/v1/orders/{id}/receive` | Mark received & atomically add stock into Inventory |
+| **Equipment** | `CRUD /api/v1/equipment-profiles` | Manage brewhouse profiles (BrewZilla 65L default seeded) |
+| | `CRUD /api/v1/vessels` | Manage Fermenters (`FV-*`) & Kegs (`KEG-*`) |
+| | `CRUD /api/v1/locations` & `/api/v1/vendors` | Manage storage locations & vendor presets |
+| **Settings** | `GET/PUT /api/v1/settings` | Unit system (`imperial`/`metric`/`hybrid`), Brewfather API config |
+| | `GET /api/v1/backup/download` | Safe online SQLite backup download (`.db` snapshot) |
+
+---
+
+## 9. Frontend Architecture (Laptop & Mobile Phone PWA)
+
+### 9.1 Responsive Layout Strategy
+* **Mobile-First Breakpoints (Tailwind CSS):**
+  * `< 768px` (Phone): Single-column card stack, fixed bottom 5-tab navigation bar (`64px` + `env(safe-area-inset-bottom)`), sticky top header with compact stepper pills inside Batch Workspace.
+  * `768px – 1023px` (Tablet — ideal for brewhouse Android tablets): Compact left icon rail (`64px`) + 2-column Brew Day / Prep layout.
+  * `≥ 1024px` (Laptop/Desktop): Full left sidebar (`240px`), high-density sortable tables for Inventory/Library/Recipes, month-grid Calendar for Brew Schedule, and side-by-side Recipe + Spec Panel during editing.
+
+### 9.2 Brew Day Client Resilience (Mobile Phone)
+* **Timestamp-Anchored Timers:** Active Mash, Mash-Out, Boil, and Hopstand timers store `{ startedAtMs, durationMs, pausedRemainingMs }` in `localStorage`. If the user switches apps on their phone or locks the screen briefly, timers recalculate accurately from wall-clock time on resume.
+* **Screen Wake Lock API:** Custom `useWakeLock()` hook acquires `navigator.wakeLock.request('screen')` automatically on the `Prep` and `Brew Day` tabs and re-acquires on `visibilitychange`.
+* **Audio Alerts:** Uses Web Audio API synthesized chimes (zero external sound asset failures) at `T-2 min` warning and `T=0` hop addition/step completion.
+
+### 9.3 Frontend Module Structure
+```text
+frontend/
+├── public/
+│   ├── manifest.webmanifest       # PWA install metadata ("Carson — Big Trees Brewing")
+│   └── icons/                     # 192x192, 512x512 maskable icons
+└── src/
+    ├── api/                       # Generated OpenAPI types + TanStack Query hooks
+    ├── lib/
+    │   ├── units.ts               # Lossless canonical <-> Imperial/Metric/Hybrid formatters
+    │   ├── wakeLock.ts            # Screen Wake Lock hook
+    │   └── timers.ts              # Wall-clock Brew Day timer engine + Web Audio chimes
+    ├── components/
+    │   ├── layout/                # AppShell (Desktop Sidebar + Mobile BottomNav)
+    │   ├── ui/                    # Touch-friendly buttons, badges, cards, drawers, modals
+    │   └── brewing/               # SRM beer color swatch, Gravity/IBU badges, StageStepper
+    └── pages/
+        ├── DashboardPage.tsx      # Cellar (Fermenters & Kegs) + Next Brews
+        ├── LibraryPage.tsx        # Catalog + ImportWizard (Brewfather / AHA / File)
+        ├── RecipesPage.tsx        # Selected Brew List + Live RecipeEditor
+        ├── InventoryPage.tsx      # Tabs (Fermentables/Hops/Yeast/Misc/Locations) + QuickAdjust
+        ├── BatchesPage.tsx        # Pipeline + ScheduleCalendar + VendorOrderList
+        ├── BatchDetailPage.tsx    # 6-Stage Workspace (Recipe/Orders/Prep/BrewDay/Ferm/Serving)
+        ├── EquipmentPage.tsx      # Profiles, Fermenters, Kegs, Locations, Vendors
+        └── SettingsPage.tsx       # Units, Brewfather Sync, Backup
+```
+
+---
+
+## 10. Repository Structure, Deployment & Operations
+
+### 10.1 Monorepo Directory Layout (`skullcreak/carson`)
+```text
+carson/
+├── README.md
+├── pyproject.toml                 # Python 3.12+, uv-managed dependencies
+├── uv.lock
+├── Dockerfile                     # Multi-stage build (Node Vite build -> Python slim runtime)
+├── docker-compose.yml             # Single-container mini PC deployment with persistent /data volume
+├── docs/
+│   ├── PRD.md
+│   └── TECHNICAL_DESIGN.md
+├── backend/
+│   ├── alembic/                   # Database migrations
+│   ├── carson/
+│   │   ├── main.py                # FastAPI entrypoint + SPA static file mount
+│   │   ├── config.py              # Environment / paths configuration
+│   │   ├── db.py                  # SQLite WAL engine & session management
+│   │   ├── models/                # SQLAlchemy ORM models
+│   │   ├── schemas/               # Pydantic v2 request/response & RecipeSpec schemas
+│   │   ├── engine/                # Pure brewing math, water/mash calc, allocator
+│   │   ├── importers/             # Brewfather API/JSON, AHA parser, BeerXML/BeerJSON
+│   │   ├── routers/               # FastAPI route modules
+│   │   └── data/                  # Seed defaults (BrewZilla 65L, standard malt °L lookup table)
+│   └── tests/                     # pytest unit & integration suite
+└── frontend/                      # React 19 + TypeScript + Vite + Tailwind PWA
+```
+
+### 10.2 Mini PC Deployment & Backup
+* **Runtime Footprint:** ~60–100 MB RAM, near-zero idle CPU—runs effortlessly on the same dedicated mini PC hosting Gotabot and Home Assistant.
+* **Persistence:** Single mounted volume `/data/carson.db`.
+* **HTTPS for PWA & Wake Lock:** Screen Wake Lock and PWA installation require a secure context (`https://` or `localhost`). On the local LAN, expose Carson behind Caddy / Traefik / Tailscale HTTPS (e.g., `https://carson.local` or `https://carson.<tailnet>.ts.net`).
+* **Automated Backups:** Daily cron/timer runs `sqlite3 /data/carson.db ".backup '/data/backups/carson-$(date +%F).db'"` with 30-day retention, plus one-click download in Settings.
+
+### 10.3 Phase 3 Integration Hooks (Gotabot & Home Assistant)
+* **Telemetry Ingestion Endpoint:** `POST /api/v1/telemetry/{vessel_code}` accepts `{ gravity_sg, temperature_c, source }` from Home Assistant automations, TiltBridge, or RAPT Pill webhooks and attaches the reading automatically to whichever active batch currently occupies `vessel_code`.
+* **Gotabot MCP Compatibility:** Because Carson's core domain logic lives in clean Python services backed by REST/SQLite, adding a lightweight read-only Carson MCP server (or Gotabot tool) later requires zero refactoring—enabling voice/Signal queries like *"What's currently on tap?"* or *"Order missing ingredients for Saturday's brew."*
