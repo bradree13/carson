@@ -1,0 +1,334 @@
+from __future__ import annotations
+
+import json
+import sqlite3
+from typing import Any
+
+from fastapi import APIRouter, File, HTTPException, Query, UploadFile
+
+from carson.db import get_db, new_id, utc_now
+from carson.engine.brewing import calculate_recipe_summary
+from carson.importers.aha import fetch_aha_recipe_url, parse_aha_html, parse_aha_text
+from carson.importers.brewfather import (
+    fetch_brewfather_recipes_api,
+    parse_uploaded_recipe_file,
+)
+from carson.schemas import (
+    AhaImportRequest,
+    BrewfatherSyncRequest,
+    ImportPreviewItem,
+    LibraryRecipeIn,
+    LibraryRecipeOut,
+    RecipeCalculationResult,
+    RecipeOut,
+    RecipeSpec,
+)
+
+router = APIRouter(prefix="/api/v1/library", tags=["library"])
+
+
+def _calc_summary(rec: LibraryRecipeIn) -> RecipeCalculationResult:
+    s = calculate_recipe_summary(
+        rec.recipe_spec.model_dump(),
+        batch_size_ml=rec.batch_size_ml,
+        efficiency_pct=rec.efficiency_pct,
+    )
+    return RecipeCalculationResult(
+        og=s.og,
+        fg=s.fg,
+        abv_pct=s.abv_pct,
+        ibu=s.ibu,
+        color_srm=s.color_srm,
+        bu_gu_ratio=s.bu_gu_ratio,
+        pre_boil_gravity=s.pre_boil_gravity,
+        total_fermentables_g=s.total_fermentables_g,
+        total_hops_g=s.total_hops_g,
+    )
+
+
+def _row_to_library_out(row: sqlite3.Row, promoted_ids: set[str]) -> LibraryRecipeOut:
+    d = dict(row)
+    spec = RecipeSpec(**json.loads(d.pop("recipe_spec_json")))
+    tags = json.loads(d.pop("tags_json", "[]") or "[]")
+    return LibraryRecipeOut(
+        **d,
+        recipe_spec=spec,
+        tags=tags,
+        in_my_recipes=d["id"] in promoted_ids,
+    )
+
+
+def _find_duplicate(conn: sqlite3.Connection, rec: LibraryRecipeIn) -> str | None:
+    if rec.source_external_id:
+        row = conn.execute(
+            "SELECT id FROM library_recipes WHERE source_type = ? AND source_external_id = ?",
+            (rec.source_type, rec.source_external_id),
+        ).fetchone()
+        if row:
+            return str(row["id"])
+    return None
+
+
+def _save_library_recipe(conn: sqlite3.Connection, rec: LibraryRecipeIn, overwrite_id: str | None = None) -> str:
+    now = utc_now()
+    summary = _calc_summary(rec)
+    spec_json = json.dumps(rec.recipe_spec.model_dump())
+    tags_json = json.dumps(rec.tags)
+
+    dup_id = overwrite_id or _find_duplicate(conn, rec)
+    if dup_id:
+        conn.execute(
+            """
+            UPDATE library_recipes SET
+                name=?, author=?, style_name=?, style_category=?, recipe_type=?,
+                source_url=?, batch_size_ml=?, boil_time_min=?, efficiency_pct=?,
+                og=?, fg=?, abv_pct=?, ibu=?, color_srm=?,
+                recipe_spec_json=?, raw_import_payload=COALESCE(?, raw_import_payload),
+                tags_json=?, notes=?, updated_at=?
+            WHERE id=?
+            """,
+            (
+                rec.name.strip(), rec.author, rec.style_name, rec.style_category, rec.recipe_type,
+                rec.source_url, rec.batch_size_ml, rec.boil_time_min, rec.efficiency_pct,
+                summary.og, summary.fg, summary.abv_pct, summary.ibu, summary.color_srm,
+                spec_json, rec.raw_import_payload, tags_json, rec.notes, now, dup_id,
+            ),
+        )
+        return dup_id
+
+    lid = new_id()
+    conn.execute(
+        """
+        INSERT INTO library_recipes (
+            id, name, author, style_name, style_category, recipe_type,
+            source_type, source_external_id, source_url, batch_size_ml,
+            boil_time_min, efficiency_pct, og, fg, abv_pct, ibu, color_srm,
+            recipe_spec_json, raw_import_payload, tags_json, notes, imported_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            lid, rec.name.strip(), rec.author, rec.style_name, rec.style_category, rec.recipe_type,
+            rec.source_type, rec.source_external_id, rec.source_url, rec.batch_size_ml,
+            rec.boil_time_min, rec.efficiency_pct, summary.og, summary.fg, summary.abv_pct,
+            summary.ibu, summary.color_srm, spec_json, rec.raw_import_payload, tags_json,
+            rec.notes, now, now,
+        ),
+    )
+    return lid
+
+
+@router.get("", response_model=list[LibraryRecipeOut])
+def list_library_recipes(
+    q: str | None = Query(default=None),
+    source_type: str | None = Query(default=None),
+    style: str | None = Query(default=None),
+) -> list[LibraryRecipeOut]:
+    clauses: list[str] = []
+    params: list[Any] = []
+    if q:
+        like = f"%{q.lower()}%"
+        clauses.append("(LOWER(name) LIKE ? OR LOWER(author) LIKE ? OR LOWER(style_name) LIKE ? OR LOWER(recipe_spec_json) LIKE ?)")
+        params.extend([like, like, like, like])
+    if source_type and source_type != "all":
+        clauses.append("source_type = ?")
+        params.append(source_type)
+    if style:
+        clauses.append("LOWER(style_name) LIKE ?")
+        params.append(f"%{style.lower()}%")
+
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    with get_db() as conn:
+        rows = conn.execute(
+            f"SELECT * FROM library_recipes {where} ORDER BY updated_at DESC, name ASC",
+            params,
+        ).fetchall()
+        promoted = {
+            r["source_library_id"]
+            for r in conn.execute("SELECT DISTINCT source_library_id FROM recipes WHERE source_library_id IS NOT NULL").fetchall()
+        }
+    return [_row_to_library_out(r, promoted) for r in rows]
+
+
+@router.get("/{library_id}", response_model=LibraryRecipeOut)
+def get_library_recipe(library_id: str) -> LibraryRecipeOut:
+    with get_db() as conn:
+        row = conn.execute("SELECT * FROM library_recipes WHERE id = ?", (library_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Library recipe not found")
+        promoted = {
+            r["source_library_id"]
+            for r in conn.execute("SELECT DISTINCT source_library_id FROM recipes WHERE source_library_id = ?", (library_id,)).fetchall()
+        }
+    return _row_to_library_out(row, promoted)
+
+
+@router.post("", response_model=LibraryRecipeOut, status_code=201)
+def commit_library_recipe(payload: LibraryRecipeIn) -> LibraryRecipeOut:
+    with get_db() as conn:
+        lid = _save_library_recipe(conn, payload)
+        row = conn.execute("SELECT * FROM library_recipes WHERE id = ?", (lid,)).fetchone()
+        promoted = {
+            r["source_library_id"]
+            for r in conn.execute("SELECT DISTINCT source_library_id FROM recipes WHERE source_library_id = ?", (lid,)).fetchall()
+        }
+    return _row_to_library_out(row, promoted)
+
+
+@router.delete("/{library_id}", status_code=204)
+def delete_library_recipe(library_id: str) -> None:
+    with get_db() as conn:
+        cur = conn.execute("DELETE FROM library_recipes WHERE id = ?", (library_id,))
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Library recipe not found")
+
+
+@router.post("/import/brewfather-api")
+async def import_brewfather_api(req: BrewfatherSyncRequest) -> dict[str, Any]:
+    user_id = req.user_id
+    api_key = req.api_key
+    if not (user_id and api_key):
+        with get_db() as conn:
+            row = conn.execute("SELECT value_json FROM app_settings WHERE key = 'brewfather'").fetchone()
+            if row:
+                cfg = json.loads(row["value_json"])
+                user_id = user_id or cfg.get("user_id")
+                api_key = api_key or cfg.get("api_key")
+    if not (user_id and api_key):
+        raise HTTPException(status_code=400, detail="Brewfather User ID and API Key are required (configure in Settings or pass in request).")
+
+    try:
+        parsed = await fetch_brewfather_recipes_api(user_id, api_key)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Brewfather API error: {exc}") from exc
+
+    if req.commit:
+        saved_ids: list[str] = []
+        with get_db() as conn:
+            for rec in parsed:
+                saved_ids.append(_save_library_recipe(conn, rec))
+        return {"imported_count": len(saved_ids), "library_ids": saved_ids}
+
+    with get_db() as conn:
+        previews = [
+            ImportPreviewItem(
+                recipe=rec,
+                summary=_calc_summary(rec),
+                warnings=[],
+                duplicate_library_id=_find_duplicate(conn, rec),
+            ).model_dump()
+            for rec in parsed
+        ]
+    return {"previews": previews, "count": len(previews)}
+
+
+@router.post("/import/aha", response_model=ImportPreviewItem)
+async def import_aha_recipe(req: AhaImportRequest) -> ImportPreviewItem:
+    if not req.url and not req.raw_text:
+        raise HTTPException(status_code=400, detail="Provide either an AHA recipe URL or pasted recipe text.")
+
+    try:
+        if req.url and not req.raw_text:
+            rec, warnings = await fetch_aha_recipe_url(req.url)
+        else:
+            raw = req.raw_text or ""
+            if "<html" in raw.lower() or "<body" in raw.lower():
+                rec, warnings = parse_aha_html(raw, source_url=req.url or "")
+            else:
+                rec, warnings = parse_aha_text(raw, source_url=req.url or "")
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not import AHA recipe: {exc}") from exc
+
+    with get_db() as conn:
+        dup_id = _find_duplicate(conn, rec)
+
+    return ImportPreviewItem(
+        recipe=rec,
+        summary=_calc_summary(rec),
+        warnings=warnings,
+        duplicate_library_id=dup_id,
+    )
+
+
+@router.post("/import/file")
+async def import_recipe_file(file: UploadFile = File(...), commit: bool = Query(default=False)) -> dict[str, Any]:
+    raw = await file.read()
+    filename = file.filename or "recipe.json"
+    try:
+        if filename.lower().endswith((".html", ".htm")):
+            rec, warnings = parse_aha_html(raw.decode("utf-8", errors="replace"), source_url="")
+            parsed = [rec]
+            per_warnings = [warnings]
+        else:
+            parsed = parse_uploaded_recipe_file(filename, raw)
+            per_warnings = [[] for _ in parsed]
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Failed to parse recipe file '{filename}': {exc}") from exc
+
+    if not parsed:
+        raise HTTPException(status_code=400, detail="No recipes found in uploaded file.")
+
+    if commit:
+        saved_ids: list[str] = []
+        with get_db() as conn:
+            for rec in parsed:
+                saved_ids.append(_save_library_recipe(conn, rec))
+        return {"imported_count": len(saved_ids), "library_ids": saved_ids}
+
+    with get_db() as conn:
+        previews = [
+            ImportPreviewItem(
+                recipe=rec,
+                summary=_calc_summary(rec),
+                warnings=w,
+                duplicate_library_id=_find_duplicate(conn, rec),
+            ).model_dump()
+            for rec, w in zip(parsed, per_warnings)
+        ]
+    return {"previews": previews, "count": len(previews)}
+
+
+@router.post("/{library_id}/promote", response_model=RecipeOut, status_code=201)
+def promote_library_to_recipes(library_id: str, equipment_profile_id: str | None = None) -> RecipeOut:
+    now = utc_now()
+    with get_db() as conn:
+        lib = conn.execute("SELECT * FROM library_recipes WHERE id = ?", (library_id,)).fetchone()
+        if not lib:
+            raise HTTPException(status_code=404, detail="Library recipe not found")
+
+        eq_id = equipment_profile_id
+        if not eq_id:
+            eq = conn.execute("SELECT id, brewhouse_efficiency_pct FROM equipment_profiles ORDER BY is_default DESC LIMIT 1").fetchone()
+            eq_id = eq["id"] if eq else None
+
+        spec_dict = json.loads(lib["recipe_spec_json"])
+        summary = calculate_recipe_summary(
+            spec_dict,
+            batch_size_ml=float(lib["batch_size_ml"]),
+            efficiency_pct=float(lib["efficiency_pct"]),
+        )
+
+        rid = new_id()
+        conn.execute(
+            """
+            INSERT INTO recipes (
+                id, source_library_id, equipment_profile_id, name, author, style_name,
+                recipe_type, status, batch_size_ml, boil_time_min, efficiency_pct,
+                og, fg, abv_pct, ibu, color_srm, recipe_spec_json, tags_json, notes,
+                created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                rid, library_id, eq_id, lib["name"], lib["author"] or "Big Trees Brewing",
+                lib["style_name"], lib["recipe_type"], lib["batch_size_ml"],
+                lib["boil_time_min"], lib["efficiency_pct"],
+                summary.og, summary.fg, summary.abv_pct, summary.ibu, summary.color_srm,
+                lib["recipe_spec_json"], lib["tags_json"], lib["notes"], now, now,
+            ),
+        )
+        row = conn.execute("SELECT * FROM recipes WHERE id = ?", (rid,)).fetchone()
+
+    return RecipeOut(
+        **{k: row[k] for k in row.keys() if k not in ("recipe_spec_json", "tags_json")},
+        recipe_spec=RecipeSpec(**json.loads(row["recipe_spec_json"])),
+        tags=json.loads(row["tags_json"] or "[]"),
+    )

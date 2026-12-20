@@ -1,0 +1,41 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { AppShell } from './components/AppShell';
+import { BatchesPlaceholderPage } from './pages/BatchesPlaceholderPage';
+import { DashboardPage } from './pages/DashboardPage';
+import { EquipmentPage } from './pages/EquipmentPage';
+import { InventoryPage } from './pages/InventoryPage';
+import { LibraryPage } from './pages/LibraryPage';
+import { RecipeEditorPage } from './pages/RecipeEditorPage';
+import { RecipesPage } from './pages/RecipesPage';
+import { SettingsPage } from './pages/SettingsPage';
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 15_000,
+      retry: 1,
+    },
+  },
+});
+
+export function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <BrowserRouter>
+        <AppShell>
+          <Routes>
+            <Route path="/" element={<DashboardPage />} />
+            <Route path="/library" element={<LibraryPage />} />
+            <Route path="/recipes" element={<RecipesPage />} />
+            <Route path="/recipes/:id" element={<RecipeEditorPage />} />
+            <Route path="/inventory" element={<InventoryPage />} />
+            <Route path="/batches" element={<BatchesPlaceholderPage />} />
+            <Route path="/equipment" element={<EquipmentPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
+          </Routes>
+        </AppShell>
+      </BrowserRouter>
+    </QueryClientProvider>
+  );
+}
