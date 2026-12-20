@@ -2,7 +2,7 @@
 
 **Project:** Carson (Big Trees Brewing Management System)  
 **Repository:** `skullcreak/carson`  
-**Version:** 1.0  
+**Version:** 1.1  
 **Date:** December 20, 2026  
 **Related Document:** [PRD.md](./PRD.md)
 
@@ -171,8 +171,12 @@ CREATE TABLE storage_locations (
 
 CREATE TABLE vendors (
     id                      TEXT PRIMARY KEY,
-    name                    TEXT NOT NULL UNIQUE,      -- e.g. 'MoreBeer', 'Yakima Valley Hops'
-    website_url             TEXT DEFAULT '',
+    name                    TEXT NOT NULL UNIQUE,      -- 'MoreBeer', 'Williams Brewing', 'Great Fermentations'
+    priority_rank           INTEGER NOT NULL DEFAULT 99, -- 1 = MoreBeer, 2 = Williams Brewing, 3 = Great Fermentations
+    website_url             TEXT NOT NULL DEFAULT '',
+    search_url_template     TEXT NOT NULL DEFAULT '',  -- e.g. 'https://morebeer.com/search?q={query}'
+    platform_type           TEXT NOT NULL DEFAULT 'custom'
+                            CHECK (platform_type IN ('shopify', 'odoo', 'custom')),
     notes                   TEXT DEFAULT ''
 );
 
@@ -192,32 +196,59 @@ CREATE TABLE inventory_items (
     preferred_display_unit  TEXT,                      -- Optional override: 'lb', 'oz', 'g', 'pkg', 'unit'
     reorder_threshold       REAL,                      -- Optional low-stock warning (canonical unit)
 
-    -- Required User Attributes
-    color_lovibond          REAL,                      -- Color in Lovibond (°L); primary for fermentables
+    -- Core & Supplier Attributes
+    manufacturer_brand      TEXT DEFAULT '',           -- e.g. 'Briess', 'Artisan Hops', 'Fermentis'
+    color_lovibond          REAL,                      -- Color in Lovibond (°L); primary for fermentables (e.g. 1.8)
     location_id             TEXT REFERENCES storage_locations(id) ON DELETE SET NULL,
     location_text           TEXT NOT NULL DEFAULT '',  -- Denormalized/freeform location for fast entry
     vendor_id               TEXT REFERENCES vendors(id) ON DELETE SET NULL,
-    supplier_name           TEXT NOT NULL DEFAULT '',  -- e.g. 'MoreBeer'
-    supplier_url            TEXT NOT NULL DEFAULT '',  -- Direct product page URL for reordering
+    supplier_name           TEXT NOT NULL DEFAULT '',  -- e.g. 'MoreBeer', 'Williams Brewing', 'Great Fermentations'
+    supplier_url            TEXT NOT NULL DEFAULT '',  -- Canonical product page URL (tracking params stripped)
+    supplier_sku            TEXT DEFAULT '',           -- e.g. 'GR301C', 'HMIT1', 'DY26'
+    unit_price_usd          REAL,                      -- Reference unit/pack price from supplier
+    pack_variants_json      TEXT NOT NULL DEFAULT '[]',-- JSON array of ProductVariant (size, milled/unmilled, sku, price)
+    datasheet_url           TEXT DEFAULT '',           -- Technical Data Sheet / SDS PDF URL
+    flavor_notes            TEXT DEFAULT '',           -- Aroma/flavor profile & usage notes
 
-    -- Category-Specific Brewing Attributes (Nullable by category)
-    fermentable_type        TEXT,                      -- 'grain', 'sugar', 'dry_extract', 'liquid_extract', 'adjunct'
+    -- Fermentable / Malt Attributes (aligned with MoreBeer & Briess specs)
+    fermentable_type        TEXT,                      -- 'base_malt', 'crystal_caramel', 'roasted', 'adjunct', 'sugar', 'dry_extract', 'liquid_extract'
+    milled_state            TEXT DEFAULT 'unmilled'
+                            CHECK (milled_state IN ('unmilled', 'milled', 'na')),
     potential_sg            REAL,                      -- e.g. 1.037 (37 PPG)
     yield_pct               REAL,                      -- e.g. 80.0
-    maltster                TEXT,                      -- e.g. 'Crisp', 'Weyermann', 'Briess'
+    diastatic_power_lintner REAL,                      -- e.g. 140 °L Lintner
+    max_usage_pct           REAL,                      -- e.g. 100.0 for base malt, 15.0 for crystal
+    maltster                TEXT,                      -- e.g. 'Briess Malting', 'Crisp', 'Weyermann'
 
-    alpha_acid_pct          REAL,                      -- Hop AA% (e.g. 13.0)
-    beta_acid_pct           REAL,
+    -- Hop Attributes (aligned with MoreBeer Hop Statistics)
+    alpha_acid_pct          REAL,                      -- Active lot AA% used in Tinseth IBU calculations
+    alpha_acid_min_pct      REAL,                      -- Cultivar typical min AA% (e.g. 2.0)
+    alpha_acid_max_pct      REAL,                      -- Cultivar typical max AA% (e.g. 5.5)
+    beta_acid_min_pct       REAL,                      -- Cultivar Beta Acid min % (e.g. 3.0)
+    beta_acid_max_pct       REAL,                      -- Cultivar Beta Acid max % (e.g. 5.0)
+    alpha_beta_ratio        TEXT DEFAULT '',           -- e.g. '0.40 - 1.83'
+    cohumulone_pct_range    TEXT DEFAULT '',           -- % of alpha acids, e.g. '23 - 26%'
+    total_oils_ml_100g      TEXT DEFAULT '',           -- mL per 100g dried, e.g. '0.7 - 1.3'
+    similar_varieties_json  TEXT NOT NULL DEFAULT '[]',-- e.g. '["Liberty", "German Tradition", "Ultra"]'
     hop_form                TEXT,                      -- 'pellet', 'whole', 'cryo'
-    crop_year               INTEGER,
+    crop_year               INTEGER,                   -- e.g. 2024
 
+    -- Yeast Attributes (aligned with MoreBeer / Fermentis specs)
     yeast_form              TEXT,                      -- 'dry', 'liquid', 'slurry'
-    yeast_lab               TEXT,                      -- 'Fermentis', 'WLP', 'Omega'
+    yeast_lab               TEXT,                      -- 'Fermentis', 'White Labs', 'Omega'
     yeast_code              TEXT,                      -- 'US-05', 'W-34/70'
-    attenuation_pct         REAL,                      -- e.g. 81.0
-    ferm_temp_min_c         REAL,
-    ferm_temp_max_c         REAL,
+    pack_weight_g           REAL,                      -- e.g. 11.5 (standard dry sachet)
+    attenuation_pct         REAL,                      -- Midpoint/typical attenuation % used in FG math (e.g. 80.0)
+    attenuation_min_pct     REAL,                      -- e.g. 78.0
+    attenuation_max_pct     REAL,                      -- e.g. 82.0
+    sedimentation           TEXT,                      -- 'low', 'medium', 'high', 'very_high'
+    alcohol_tolerance_min_abv REAL,                    -- e.g. 9.0
+    alcohol_tolerance_max_abv REAL,                    -- e.g. 11.0
+    ferm_temp_min_c         REAL,                      -- e.g. 17.78 (64°F)
+    ferm_temp_max_c         REAL,                      -- e.g. 25.56 (78°F)
+    rehydration_notes       TEXT DEFAULT '',           -- Pitching / rehydration instructions
 
+    -- Misc Attributes
     misc_type               TEXT,                      -- 'water_agent', 'fining', 'spice', 'flavor', 'other'
     misc_use                TEXT,                      -- 'mash', 'boil', 'primary', 'secondary', 'kegging'
 
@@ -494,30 +525,78 @@ export type BatchStatus =
   | 'completed'
   | 'cancelled';
 
+export interface Vendor {
+  id: string;
+  name: string;                   // 'MoreBeer' | 'Williams Brewing' | 'Great Fermentations'
+  priorityRank: number;           // 1, 2, 3
+  websiteUrl: string;
+  searchUrlTemplate: string;      // e.g. 'https://morebeer.com/search?q={query}'
+  platformType: 'shopify' | 'odoo' | 'custom';
+}
+
+export interface ProductVariant {
+  title: string;                  // e.g. '10 lb. / Unmilled', '2 oz.', '11.5 G'
+  sku: string;                    // e.g. 'GR301F', 'HMIT2', 'DY26'
+  priceUsd: number;
+  quantityCanonical: number;      // grams / mL / count represented by this pack
+  milled?: boolean | null;        // For grains
+}
+
 export interface InventoryItem {
   id: string;
   name: string;
+  manufacturerBrand?: string;     // 'Briess', 'Artisan Hops', 'Fermentis'
   category: IngredientCategory;
   quantity: number;               // Canonical unit
   reservedQuantity: number;       // Computed from scheduled/converting/ready_to_prep batches
   availableQuantity: number;      // quantity - reservedQuantity
   unitKind: UnitKind;
   preferredDisplayUnit?: string;
-  colorLovibond?: number | null;  // °L (Fermentables)
+  colorLovibond?: number | null;  // °L (Fermentables, e.g. 1.8)
   locationText: string;           // Physical storage location
-  supplierName: string;           // Vendor name
-  supplierUrl: string;            // Direct reorder product link
-  // Category-specific brewing metadata
-  fermentableType?: 'grain' | 'sugar' | 'dry_extract' | 'liquid_extract' | 'adjunct';
+  vendorId?: string | null;
+  supplierName: string;           // Preferred vendor name
+  supplierUrl: string;            // Canonical reorder product link
+  supplierSku?: string;
+  unitPriceUsd?: number | null;
+  packVariants: ProductVariant[]; // Available vendor pack sizes & pricing
+  datasheetUrl?: string;
+  flavorNotes?: string;
+
+  // Fermentable-specific
+  fermentableType?: 'base_malt' | 'crystal_caramel' | 'roasted' | 'adjunct' | 'sugar' | 'dry_extract' | 'liquid_extract';
+  milledState?: 'unmilled' | 'milled' | 'na';
   potentialSg?: number;
   yieldPct?: number;
-  alphaAcidPct?: number;
+  diastaticPowerLintner?: number;
+  maxUsagePct?: number;
+  maltster?: string;
+
+  // Hop-specific (MoreBeer Hop Statistics aligned)
+  alphaAcidPct?: number;          // Active lot AA% for IBU math
+  alphaAcidRange?: [number, number];
+  betaAcidRange?: [number, number];
+  alphaBetaRatio?: string;
+  cohumulonePctRange?: string;
+  totalOilsMlPer100g?: string;
+  similarVarieties: string[];     // Powers automatic batch substitution suggestions
   hopForm?: 'pellet' | 'whole' | 'cryo';
   cropYear?: number;
+
+  // Yeast-specific (MoreBeer / Fermentis aligned)
   yeastForm?: 'dry' | 'liquid' | 'slurry';
+  yeastLab?: string;
+  yeastCode?: string;
+  packWeightG?: number;
   attenuationPct?: number;
+  attenuationRange?: [number, number];
+  sedimentation?: 'low' | 'medium' | 'high' | 'very_high';
+  alcoholToleranceRangeAbv?: [number, number];
   fermTempMinC?: number;
   fermTempMaxC?: number;
+  rehydrationNotes?: string;
+
+  // Misc-specific
   miscType?: 'water_agent' | 'fining' | 'spice' | 'flavor' | 'other';
   bestBeforeDate?: string | null;
 }
@@ -664,12 +743,16 @@ When `POST /api/v1/batches` creates a batch from a Recipe:
    $$\text{available} = \text{quantity} - \sum_{\text{other active unpulled batches}} \text{allocated\_qty}$$
 3. **3-Tier Ingredient Matching:**
    * **Tier 1 (Exact / Alias):** Match `normalized_name` against `inventory_items.normalized_name` or `ingredient_aliases.alias_normalized` within the same category.
-   * **Tier 2 (Attribute-Assisted Suggestions):** If unmatched, return top 3 in-stock candidates ranked by category + token overlap + Lovibond proximity (for malts within $\pm 5^{\circ}\text{L}$) or AA% / style match (for hops/yeast).
-   * **Tier 3 (Shortage / Unmatched):** Compute `shortage_quantity = max(0, required - available)` and flag the line item for the **Order List**.
-4. **Live Substitution & AA% Recalculation:**
+   * **Tier 2 (Attribute & Cultivar-Assisted Suggestions):** If unmatched, return top 3 in-stock candidates ranked by:
+     * **Malts:** Same `fermentable_type` + Lovibond proximity (within $\pm 5^{\circ}\text{L}$).
+     * **Hops:** Direct match against scraped `similar_varieties_json` first (e.g., *Hallertau Mittelfruh* ↔ *Liberty*, *German Tradition*, *Ultra*), then AA% and aroma token overlap.
+     * **Yeast:** Same form/style family + overlapping attenuation and fermentation temperature range.
+   * **Tier 3 (Shortage / Unmatched):** Compute `shortage_quantity = max(0, required - available)` and flag the line item for the **Order List** (with pre-populated 1-click search links across MoreBeer, Williams Brewing, and Great Fermentations if no product URL is saved yet).
+4. **Live Substitution, AA% Recalculation & Yeast Tolerance Guardrails:**
    * When the brewer clicks **"Substitute"** on a batch ingredient (and optionally checks *"Remember this substitution for future batches"* to save an `ingredient_alias`):
      * For **hops**: Offer one-click **"Auto-adjust weight for target IBU"** ($m_{\text{new}} = m_{\text{orig}} \times \frac{\text{AA}_{\text{orig}}}{\text{AA}_{\text{stock}}}$).
      * For **fermentables**: Update Lovibond `°L` and potential SG from the chosen stock item and immediately recalculate batch `OG`, `SRM`, and `BrewDayPlan`.
+     * For **yeast**: Recalculate predicted `FG` and `ABV` using the stock yeast's `attenuation_pct`, and raise a non-blocking amber warning if `target_abv_pct > alcohol_tolerance_max_abv` (e.g., pitching an 11% ABV tolerance yeast into a 12% Imperial Stout).
 
 ### 6.2 Vendor-Grouped Order List & Receiving
 * `POST /api/v1/batches/{id}/generate-orders` (or multi-batch `POST /api/v1/orders/generate` across all scheduled batches) aggregates shortages by `(inventory_item_id or normalized_name)`.
@@ -732,6 +815,32 @@ AHA recipe pages (`homebrewersassociation.org/homebrew-recipe/...`) embed recipe
 
 ---
 
+### 7.3 Supplier Product Auto-Fill Scraper & Preferred Vendors (`backend/carson/importers/suppliers.py`)
+
+Carson seeds the user's **Preferred Vendor Registry** in ranked priority order:
+
+| Priority | Vendor | Platform | Search URL Template |
+|---|---|---|---|
+| **1** | **MoreBeer** (`https://morebeer.com`) | Shopify | `https://morebeer.com/search?q={query}` |
+| **2** | **Williams Brewing** (`https://www.williamsbrewing.com`) | Custom | `https://www.williamsbrewing.com/Webpage/StoreSearch?Keywords={query}` |
+| **3** | **Great Fermentations** (`https://www.greatfermentations.com`) | Odoo | `https://www.greatfermentations.com/shop?search={query}` |
+
+#### Paste-URL Auto-Fill Pipeline (`POST /api/v1/inventory/fetch-supplier-url`)
+When the user pastes any supplier product link into the Inventory or Order form:
+1. **Canonical URL Normalization:** Strip storefront search/tracking query parameters (e.g., `?_pos=1&_psq=2-row&_psid=...&_ss=e` → `https://morebeer.com/products/2row-malt-briess-malting`).
+2. **Vendor-Specific Extractor:**
+   * **MoreBeer Adapter (Shopify):**
+     * Fetches `<canonical_url>.json` directly (fast, structured Shopify JSON) to extract `title`, `vendor` (manufacturer/maltster/lab), `product_type` (auto-classifies into `fermentable`, `hop`, `yeast`, or `misc`), `body_html`, and all `variants` (pack sizes like `1 lb / 3 lb / 5 lb / 10 lb / 50 lb`, `Milled / Unmilled`, `1 oz / 2 oz / 8 oz / 1 lb`, `11.5 G`, SKU, and price).
+     * Runs deterministic spec extractors against `body_html`:
+       * **Malt:** Leading Lovibond notation (`1.8° L` → `color_lovibond = 1.8`), milled option detection, and HTML pass for `Documents` PDF links (`Briess_PISB_*`, `SDS`).
+       * **Hops:** Parses `Hop Statistics:` block (`Alpha Acids: 2.0 – 5.5%`, `Beta Acids: 3.0 – 5.0%`, `Alpha-Beta Ratio: 0.40 – 1.83`, `Cohumulone: 23 – 26%`, `Total Oils: 0.7 – 1.3`, and comma-separated `Similar Hop Varieties: Liberty, German Tradition, Ultra`). Sets default `alpha_acid_pct` to the range midpoint until the brewer enters the actual lot `AA%` printed on the bag.
+       * **Yeast:** Parses `Attenuation: 78-82%`, `Sedimentation Time: Medium`, `Alcohol Tolerance: 9-11% ABV`, `Optimum Fermentation Temp: 64-78°F` (converted to canonical `°C`), pack weight (`11.5 G`), and rehydration notes + `SafAle-*` PDF tech sheet link.
+   * **Williams Brewing & Great Fermentations Adapters:**
+     * Parse Schema.org `application/ld+json` (`@type: Product`) for title, brand, SKU, price, and description, then apply the shared regex brewing-spec extractor (`°L`, `Alpha Acids`, `Attenuation`, `Flocculation/Sedimentation`, `Fermentation Temp`) for uniform auto-fill.
+3. **Interactive Form Population:** Returns a `SupplierProductPreview` payload that populates the Add/Edit Inventory form—never overwriting user-owned fields (`quantity`, `location_text`, or brewer-entered lot `alpha_acid_pct`) without confirmation.
+
+---
+
 ## 8. REST API Specification (`/api/v1`)
 
 | Domain | Method & Path | Purpose |
@@ -751,6 +860,7 @@ AHA recipe pages (`homebrewersassociation.org/homebrew-recipe/...`) embed recipe
 | | `POST /api/v1/inventory` / `PATCH /api/v1/inventory/{id}` | Create or edit item (Name, °L, Location, Supplier URL, Specs) |
 | | `POST /api/v1/inventory/{id}/adjust` | Quick stock adjustment with ledger entry |
 | | `GET /api/v1/inventory/{id}/transactions` | View audit trail for an item |
+| | `POST /api/v1/inventory/fetch-supplier-url` | Scrape MoreBeer / Williams Brewing / Great Fermentations URL to auto-fill ingredient specs, variants & pricing |
 | | `POST /api/v1/inventory/import/brewfather` | Import inventory items from Brewfather API/JSON |
 | **Batches** | `GET /api/v1/batches` | List batches (filter by status, date range for Calendar view) |
 | | `POST /api/v1/batches` | Schedule new batch from Recipe + Equipment Profile (auto-reconciles inventory) |
