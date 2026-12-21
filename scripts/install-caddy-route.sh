@@ -4,7 +4,9 @@ set -euo pipefail
 # Installs the carson.treehouse.gotabot.ai reverse-proxy route into Caddy
 # and validates + reloads Caddy cleanly. Must be run with sudo.
 
-CADDYFILE="${CADDYFILE:-/usr/local/etc/caddy/Caddyfile}"
+CADDY_DIR="/usr/local/etc/caddy"
+CADDYFILE="${CADDYFILE:-${CADDY_DIR}/Caddyfile}"
+ENV_FILE="${CADDY_ENV_FILE:-${CADDY_DIR}/caddy.env}"
 PORT="${CARSON_PORT:-8085}"
 
 if [[ "${EUID}" -ne 0 ]]; then
@@ -16,6 +18,16 @@ if [[ ! -f "${CADDYFILE}" ]]; then
   echo "ERROR: Caddyfile not found at ${CADDYFILE}" >&2
   exit 1
 fi
+
+# Load Cloudflare API token & Caddy XDG paths (same as /usr/local/etc/caddy/run-caddy.sh)
+if [[ -f "${ENV_FILE}" ]]; then
+  set -a
+  # shellcheck disable=SC1090
+  source "${ENV_FILE}"
+  set +a
+fi
+export XDG_DATA_HOME="${XDG_DATA_HOME:-/usr/local/var/lib/caddy/data}"
+export XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-/usr/local/var/lib/caddy/config}"
 
 if grep -q "carson.treehouse.gotabot.ai" "${CADDYFILE}"; then
   echo "carson.treehouse.gotabot.ai is already configured in ${CADDYFILE}."
