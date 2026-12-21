@@ -42,3 +42,24 @@ For hot-reload frontend development, run FastAPI on `:8080` and `cd frontend && 
 docker compose up -d --build
 ```
 Carson persists all data in `./data/carson.db` and listens on port `8080`.
+
+## MCP Server (`carson`)
+
+Carson ships with an official MCP v2 server named **`carson`** (`carson-mcp` entrypoint) designed with workflow-oriented tools, paginated payloads, flat schemas (zero `anyOf`/`$ref`), stderr-only logging, and least-privilege **read-only default** access.
+
+```bash
+# Run in default read-only stdio mode
+uv run carson-mcp
+
+# Run with write tools enabled (add inventory by vendor URL, update stock/location, manage approved vendors)
+uv run carson-mcp --allow-writes
+```
+
+### Register with Antigravity (`agy`)
+```bash
+# Read-only (recommended default)
+agy mcp add carson -- /Users/brad/.local/bin/uv --directory /Users/brad/dev/skullcreak/carson run carson-mcp
+
+# Or with write tools enabled
+agy mcp add carson -- /Users/brad/.local/bin/uv --directory /Users/brad/dev/skullcreak/carson run carson-mcp --allow-writes
+```
