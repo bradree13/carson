@@ -4,7 +4,7 @@ services:
     container_name: carson
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      - "8085:8085"
     environment:
       - CARSON_DB_PATH=/data/carson.db
     volumes:

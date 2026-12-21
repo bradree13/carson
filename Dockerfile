@@ -20,9 +20,9 @@ COPY --from=frontend-builder /app/frontend/dist ./frontend/dist
 
 ENV CARSON_DB_PATH=/data/carson.db
 ENV CARSON_HOST=0.0.0.0
-ENV CARSON_PORT=8080
+ENV CARSON_PORT=8085
 
 VOLUME ["/data"]
-EXPOSE 8080
+EXPOSE 8085
 
-CMD ["uv", "run", "uvicorn", "carson.main:app", "--host", "0.0.0.0", "--port", "8080"]
+CMD ["uv", "run", "uvicorn", "carson.main:app", "--host", "0.0.0.0", "--port", "8085"]

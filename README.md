@@ -30,18 +30,18 @@ uv run pytest
 # 2. Build frontend PWA (served automatically by FastAPI)
 cd frontend && npm install && npm run build && cd ..
 
-# 3. Start Carson (serves API + Web App on http://localhost:8080)
-uv run uvicorn carson.main:app --host 0.0.0.0 --port 8080
+# 3. Start Carson (serves API + Web App on http://localhost:8085)
+uv run uvicorn carson.main:app --host 0.0.0.0 --port 8085
 ```
 
-For hot-reload frontend development, run FastAPI on `:8080` and `cd frontend && npm run dev` on `:5173` (proxied to `/api`).
+For hot-reload frontend development, run FastAPI on `:8085` and `cd frontend && npm run dev` on `:5173` (proxied to `/api`).
 
 ## Mini PC Deployment (Docker Compose)
 
 ```bash
 docker compose up -d --build
 ```
-Carson persists all data in `./data/carson.db` and listens on port `8080`.
+Carson persists all data in `./data/carson.db` and listens on port `8085`.
 
 ## MCP Server (`carson`)
 

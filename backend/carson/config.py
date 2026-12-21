@@ -21,4 +21,4 @@ def get_host() -> str:
 
 
 def get_port() -> int:
-    return int(os.environ.get("CARSON_PORT", "8080"))
+    return int(os.environ.get("CARSON_PORT", "8085"))

@@ -22,7 +22,7 @@ if [[ -f "$SCRIPT_DIR/.env" ]]; then
 fi
 
 HOST="${CARSON_HOST:-0.0.0.0}"
-PORT="${CARSON_PORT:-8080}"
+PORT="${CARSON_PORT:-8085}"
 FORCE_BUILD=0
 DEV_MODE=0
 
@@ -34,7 +34,7 @@ for arg in "$@"; do
       echo "Usage: ./run.sh [--build] [--dev]"
       echo "  --build   Rebuild the React PWA frontend before starting"
       echo "  --dev     Start FastAPI with --reload and Vite dev server"
-      echo "Env vars: CARSON_HOST (default 0.0.0.0), CARSON_PORT (default 8080), CARSON_DB_PATH"
+      echo "Env vars: CARSON_HOST (default 0.0.0.0), CARSON_PORT (default 8085), CARSON_DB_PATH"
       exit 0
       ;;
   esac
