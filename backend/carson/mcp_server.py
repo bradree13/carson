@@ -663,9 +663,6 @@ def update_inventory_stock_and_location(
         delta = round(new_qty - old_qty, 4)
         new_loc = location_text.strip() if update_location else row["location_text"]
         loc_id = None
-        if new_loc:
-            r_loc = conn.execute("SELECT id FROM storage_locations WHERE LOWER(name) = LOWER(?)", (new_loc,)).fetchone()
-            loc_id = r_loc["id"] if r_loc else None
 
         conn.execute(
             "UPDATE inventory_items SET quantity = ?, location_id = ?, location_text = ?, updated_at = ? WHERE id = ?",

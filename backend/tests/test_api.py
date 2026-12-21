@@ -9,7 +9,12 @@ def test_seeded_defaults_and_health(client: TestClient):
     assert r.json()["status"] == "ok"
 
     eq = client.get("/api/v1/equipment-profiles").json()
-    assert any("BrewZilla" in e["name"] for e in eq)
+    assert len(eq) == 1
+    assert eq[0]["name"] == "BrewZilla / RoboBrew 65L (10 gal)"
+    assert eq[0]["is_default"] is True
+
+    locs = client.get("/api/v1/locations").json()
+    assert locs == []
 
     vendors = client.get("/api/v1/vendors").json()
     assert [v["name"] for v in vendors[:3]] == ["MoreBeer", "Williams Brewing", "Great Fermentations"]

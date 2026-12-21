@@ -365,40 +365,9 @@ def init_db(db_path: Path | None = None) -> None:
 def _seed_defaults(conn: sqlite3.Connection) -> None:
     now = utc_now()
 
-    # 1. Default Equipment Profile: BrewZilla / RoboBrew 65L (5 gal standard)
+    # 1. Default Equipment Profile: BrewZilla / RoboBrew 65L (10 gal) ONLY
     existing_eq = conn.execute("SELECT COUNT(*) FROM equipment_profiles").fetchone()[0]
     if existing_eq == 0:
-        conn.execute(
-            """
-            INSERT INTO equipment_profiles (
-                id, name, batch_size_ml, boil_time_min, boil_off_rate_ml_hr,
-                trub_chiller_loss_ml, mash_tun_deadspace_ml, grain_absorption_ml_g,
-                water_to_grist_ml_g, no_sparge, mash_efficiency_pct,
-                brewhouse_efficiency_pct, default_mash_out_temp_c, default_sparge_temp_c,
-                is_default, notes, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                new_id(),
-                "BrewZilla / RoboBrew 65L (5 gal)",
-                18927.06,  # 5.0 US gal
-                60,
-                3785.41,   # 1.0 gal/hr
-                1892.71,   # 0.5 gal
-                3500.0,
-                1.0,
-                3.13,      # ~1.5 qt/lb
-                0,
-                85.1,
-                77.0,
-                75.56,     # 168°F
-                76.67,     # 170°F
-                1,
-                "Big Trees Brewing primary electric All-in-One system (5 gal batch profile).",
-                now,
-                now,
-            ),
-        )
         conn.execute(
             """
             INSERT INTO equipment_profiles (
@@ -422,10 +391,10 @@ def _seed_defaults(conn: sqlite3.Connection) -> None:
                 0,
                 82.0,
                 75.0,
-                75.56,
-                76.67,
-                0,
-                "Double-batch 10 gal profile for BrewZilla 65L.",
+                75.56,     # 168°F
+                76.67,     # 170°F
+                1,
+                "Big Trees Brewing primary electric All-in-One system (10 gal batch profile).",
                 now,
                 now,
             ),
@@ -471,20 +440,7 @@ def _seed_defaults(conn: sqlite3.Connection) -> None:
             default_vendors,
         )
 
-    # 3. Starter Storage Locations (ordered for Prep walk-order)
-    existing_locs = conn.execute("SELECT COUNT(*) FROM storage_locations").fetchone()[0]
-    if existing_locs == 0:
-        default_locs = [
-            (new_id(), "Grain Bin #1 (Base Malts)", 10, "Brewery Storage", "50 lb base malt sacks & bins"),
-            (new_id(), "Grain Bin #2 (Specialty Malts)", 20, "Brewery Storage", "Crystal, roasted & specialty grains"),
-            (new_id(), "Hop Freezer", 30, "Freezer", "Pellet & whole leaf hops"),
-            (new_id(), "Yeast Fridge", 40, "Brew Fridge", "Dry & liquid yeast packs"),
-            (new_id(), "Dry Goods Shelf", 50, "Brewery Storage", "Water salts, finings, spices, oak cubes"),
-        ]
-        conn.executemany(
-            "INSERT INTO storage_locations (id, name, sort_order, zone, notes) VALUES (?, ?, ?, ?, ?)",
-            default_locs,
-        )
+    # 3. Storage locations are freeform text strings on inventory items (no presets seeded)
 
     # 4. Starter Vessels (Fermenters & Kegs)
     existing_vessels = conn.execute("SELECT COUNT(*) FROM vessels").fetchone()[0]

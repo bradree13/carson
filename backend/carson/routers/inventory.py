@@ -71,16 +71,8 @@ def _resolve_location_and_vendor(
     vendor_id: str | None,
     supplier_name: str,
 ) -> tuple[str | None, str, str | None, str]:
-    loc_id = location_id
+    loc_id = None
     loc_text = location_text.strip()
-    if loc_id and not loc_text:
-        r = conn.execute("SELECT name FROM storage_locations WHERE id = ?", (loc_id,)).fetchone()
-        if r:
-            loc_text = r["name"]
-    elif loc_text and not loc_id:
-        r = conn.execute("SELECT id FROM storage_locations WHERE LOWER(name) = LOWER(?)", (loc_text,)).fetchone()
-        if r:
-            loc_id = r["id"]
 
     v_id = vendor_id
     s_name = supplier_name.strip()
@@ -347,9 +339,6 @@ def patch_inventory_user_fields(item_id: str, payload: InventoryUserPatchIn) -> 
 
         loc_text = existing["location_text"] if payload.location_text is None else payload.location_text.strip()
         loc_id = None
-        if loc_text:
-            r_loc = conn.execute("SELECT id FROM storage_locations WHERE LOWER(name) = LOWER(?)", (loc_text,)).fetchone()
-            loc_id = r_loc["id"] if r_loc else None
 
         reorder = existing["reorder_threshold"] if payload.reorder_threshold is None else payload.reorder_threshold
         best_before = existing["best_before_date"] if payload.best_before_date is None else payload.best_before_date
