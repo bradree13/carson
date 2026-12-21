@@ -12,6 +12,14 @@
 * **Inventory:** Full CRUD for Fermentables (`°L`, milled/unmilled, PPG), Hops (`AA%`, Beta, Ratio, Cohumulone, Total Oils, Similar Varieties), Yeast (`Attenuation`, Sedimentation, Alcohol Tolerance, Optimum Temp), and Misc—with **Storage Locations**, **Preferred Vendors** (`1. MoreBeer`, `2. Williams Brewing`, `3. Great Fermentations`), **Paste-URL Auto-Fill**, `+/-` quick adjustments, and an immutable stock ledger.
 * **Equipment, Vessels & Settings:** Pre-seeded BrewZilla 65L profiles, Fermenter (`FV-*`) & Keg (`KEG-*`) registries, storage locations, US Imperial / Metric / Hybrid unit preferences, server-side Brewfather credential storage, and one-click SQLite backup download.
 
+## Quick Start
+
+```bash
+./run.sh            # Start Carson (builds frontend automatically if needed)
+./run.sh --build    # Force rebuild frontend PWA before starting
+./run.sh --dev      # Run FastAPI (--reload) + Vite dev server
+```
+
 ## Local Development
 
 ```bash
