@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import html as html_lib
 import json
 import re
 from typing import Any, Sequence
@@ -364,7 +365,7 @@ def parse_generic_product_html(
             if not isinstance(item, dict):
                 continue
             if item.get("@type") == "Product":
-                title = title or str(item.get("name") or "").strip()
+                title = title or html_lib.unescape(str(item.get("name") or "")).strip()
                 sku = sku or str(item.get("sku") or "").strip()
                 description = description or str(item.get("description") or "").strip()
                 b = item.get("brand")
@@ -383,7 +384,7 @@ def parse_generic_product_html(
 
     if not title:
         h1 = soup.find("h1")
-        title = h1.get_text(" ", strip=True) if h1 else (soup.title.string.strip() if soup.title and soup.title.string else "Imported Ingredient")
+        title = html_lib.unescape(h1.get_text(" ", strip=True) if h1 else (soup.title.string.strip() if soup.title and soup.title.string else "Imported Ingredient"))
 
     main_text = soup.get_text(" ", strip=True)
     spec_source = description if len(description) > 60 else main_text[:4000]
