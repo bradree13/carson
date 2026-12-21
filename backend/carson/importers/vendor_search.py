@@ -1,16 +1,22 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Any, Sequence
 from urllib.parse import quote_plus, urljoin
 
 import httpx
 from bs4 import BeautifulSoup
 from pydantic import BaseModel
 
-from carson.importers.suppliers import USER_AGENT, canonicalize_product_url
+from carson.importers.suppliers import (
+    DEFAULT_APPROVED_VENDORS,
+    USER_AGENT,
+    canonicalize_product_url,
+)
 
 
 class VendorSearchHit(BaseModel):
+    vendor_id: str | None = None
     vendor_name: str
     priority_rank: int
     title: str
@@ -18,8 +24,16 @@ class VendorSearchHit(BaseModel):
     price_usd: float | None = None
 
 
-async def search_morebeer(client: httpx.AsyncClient, query: str, limit: int = 4) -> list[VendorSearchHit]:
-    url = f"https://morebeer.com/search/suggest.json?q={quote_plus(query)}&resources[type]=product&resources[limit]={limit}"
+async def _search_shopify_vendor(
+    client: httpx.AsyncClient,
+    vendor: dict[str, Any],
+    query: str,
+    limit: int = 3,
+) -> list[VendorSearchHit]:
+    base = str(vendor.get("website_url") or "").rstrip("/")
+    if not base:
+        return []
+    url = f"{base}/search/suggest.json?q={quote_plus(query)}&resources[type]=product&resources[limit]={limit}"
     try:
         resp = await client.get(url)
         if resp.status_code != 200:
@@ -31,7 +45,7 @@ async def search_morebeer(client: httpx.AsyncClient, query: str, limit: int = 4)
             raw_url = p.get("url") or ""
             if not raw_url:
                 continue
-            full_url = canonicalize_product_url(urljoin("https://morebeer.com", raw_url))
+            full_url = canonicalize_product_url(urljoin(f"{base}/", raw_url))
             price = None
             try:
                 if p.get("price") is not None:
@@ -40,8 +54,9 @@ async def search_morebeer(client: httpx.AsyncClient, query: str, limit: int = 4)
                 pass
             hits.append(
                 VendorSearchHit(
-                    vendor_name="MoreBeer",
-                    priority_rank=1,
+                    vendor_id=vendor.get("id"),
+                    vendor_name=str(vendor["name"]),
+                    priority_rank=int(vendor.get("priority_rank") or 99),
                     title=str(p.get("title") or "").strip(),
                     url=full_url,
                     price_usd=price,
@@ -52,41 +67,15 @@ async def search_morebeer(client: httpx.AsyncClient, query: str, limit: int = 4)
         return []
 
 
-async def search_williams_brewing(client: httpx.AsyncClient, query: str, limit: int = 3) -> list[VendorSearchHit]:
-    url = f"https://www.williamsbrewing.com/Search?Keywords={quote_plus(query)}"
-    try:
-        resp = await client.get(url)
-        if resp.status_code != 200:
-            return []
-        soup = BeautifulSoup(resp.text, "html.parser")
-        hits: list[VendorSearchHit] = []
-        seen: set[str] = set()
-        for a in soup.select(".product-item h3 a, .product-item a"):
-            href = (a.get("href") or "").strip()
-            title = a.get_text(" ", strip=True)
-            if not href or not title or title.lower() in ("quick view", "more info") or href.startswith("#"):
-                continue
-            full_url = canonicalize_product_url(urljoin("https://www.williamsbrewing.com", href))
-            if full_url in seen:
-                continue
-            seen.add(full_url)
-            hits.append(
-                VendorSearchHit(
-                    vendor_name="Williams Brewing",
-                    priority_rank=2,
-                    title=title,
-                    url=full_url,
-                )
-            )
-            if len(hits) >= limit:
-                break
-        return hits
-    except Exception:
-        return []
-
-
-async def search_great_fermentations(client: httpx.AsyncClient, query: str, limit: int = 3) -> list[VendorSearchHit]:
-    url = f"https://www.greatfermentations.com/shop?search={quote_plus(query)}"
+async def _search_odoo_vendor(
+    client: httpx.AsyncClient,
+    vendor: dict[str, Any],
+    query: str,
+    limit: int = 3,
+) -> list[VendorSearchHit]:
+    base = str(vendor.get("website_url") or "").rstrip("/")
+    tmpl = str(vendor.get("search_url_template") or f"{base}/shop?search={{query}}")
+    url = tmpl.replace("{query}", quote_plus(query))
     try:
         resp = await client.get(url)
         if resp.status_code != 200:
@@ -99,14 +88,15 @@ async def search_great_fermentations(client: httpx.AsyncClient, query: str, limi
             title = a.get_text(" ", strip=True)
             if not href or not title or "/category/" in href or "/cart" in href or "/wishlist" in href:
                 continue
-            full_url = canonicalize_product_url(urljoin("https://www.greatfermentations.com", href))
+            full_url = canonicalize_product_url(urljoin(f"{base}/", href))
             if full_url in seen:
                 continue
             seen.add(full_url)
             hits.append(
                 VendorSearchHit(
-                    vendor_name="Great Fermentations",
-                    priority_rank=3,
+                    vendor_id=vendor.get("id"),
+                    vendor_name=str(vendor["name"]),
+                    priority_rank=int(vendor.get("priority_rank") or 99),
                     title=title,
                     url=full_url,
                 )
@@ -118,8 +108,79 @@ async def search_great_fermentations(client: httpx.AsyncClient, query: str, limi
         return []
 
 
-async def search_preferred_vendors(query: str, category: str | None = None, limit_per_vendor: int = 3) -> list[VendorSearchHit]:
-    """Search MoreBeer, Williams Brewing, and Great Fermentations concurrently in priority order."""
+async def _search_custom_vendor(
+    client: httpx.AsyncClient,
+    vendor: dict[str, Any],
+    query: str,
+    limit: int = 3,
+) -> list[VendorSearchHit]:
+    base = str(vendor.get("website_url") or "").rstrip("/")
+    tmpl = str(vendor.get("search_url_template") or "")
+    if not tmpl or "{query}" not in tmpl:
+        # Try Shopify predictive search optimistically before giving up
+        shopify_hits = await _search_shopify_vendor(client, vendor, query, limit=limit)
+        if shopify_hits:
+            return shopify_hits
+        if not base:
+            return []
+        url = f"{base}/search?q={quote_plus(query)}"
+    else:
+        url = tmpl.replace("{query}", quote_plus(query))
+
+    try:
+        resp = await client.get(url)
+        if resp.status_code != 200:
+            return []
+        soup = BeautifulSoup(resp.text, "html.parser")
+        hits: list[VendorSearchHit] = []
+        seen: set[str] = set()
+        selectors = ".product-item h3 a, .product-item a, .product-title a, .product-card a, article h2 a, main h3 a"
+        for a in soup.select(selectors):
+            href = (a.get("href") or "").strip()
+            title = a.get_text(" ", strip=True)
+            if (
+                not href
+                or not title
+                or len(title) < 4
+                or title.lower() in ("quick view", "more info", "add to cart", "view product")
+                or href.startswith("#")
+                or href.lower().startswith("javascript:")
+            ):
+                continue
+            full_url = canonicalize_product_url(urljoin(f"{base}/", href))
+            if full_url in seen:
+                continue
+            seen.add(full_url)
+            hits.append(
+                VendorSearchHit(
+                    vendor_id=vendor.get("id"),
+                    vendor_name=str(vendor["name"]),
+                    priority_rank=int(vendor.get("priority_rank") or 99),
+                    title=title,
+                    url=full_url,
+                )
+            )
+            if len(hits) >= limit:
+                break
+        return hits
+    except Exception:
+        return []
+
+
+async def search_preferred_vendors(
+    query: str,
+    category: str | None = None,
+    limit_per_vendor: int = 3,
+    approved_vendors: Sequence[dict[str, Any]] | None = None,
+) -> list[VendorSearchHit]:
+    """Search all approved vendors concurrently and return results ordered by priority_rank ASC."""
+    vendors = sorted(
+        list(approved_vendors) if approved_vendors is not None else list(DEFAULT_APPROVED_VENDORS),
+        key=lambda v: (int(v.get("priority_rank") or 99), str(v.get("name") or "")),
+    )
+    if not vendors:
+        return []
+
     search_q = query.strip()
     if category == "hop" and "hop" not in search_q.lower():
         search_q = f"{search_q} hops"
@@ -131,10 +192,18 @@ async def search_preferred_vendors(query: str, category: str | None = None, limi
         follow_redirects=True,
         headers={"User-Agent": USER_AGENT},
     ) as client:
-        mb, wb, gf = await asyncio.gather(
-            search_morebeer(client, search_q, limit=limit_per_vendor),
-            search_williams_brewing(client, search_q, limit=limit_per_vendor),
-            search_great_fermentations(client, search_q, limit=limit_per_vendor),
-        )
-    # Ordered strictly by vendor priority: MoreBeer (1), Williams Brewing (2), Great Fermentations (3)
-    return mb + wb + gf
+        async def _search_one(v: dict[str, Any]) -> list[VendorSearchHit]:
+            ptype = str(v.get("platform_type") or "custom").lower()
+            if ptype == "shopify":
+                return await _search_shopify_vendor(client, v, search_q, limit=limit_per_vendor)
+            if ptype == "odoo":
+                return await _search_odoo_vendor(client, v, search_q, limit=limit_per_vendor)
+            return await _search_custom_vendor(client, v, search_q, limit=limit_per_vendor)
+
+        batches = await asyncio.gather(*[_search_one(v) for v in vendors])
+
+    flattened: list[VendorSearchHit] = []
+    for batch in batches:
+        flattened.extend(batch)
+    flattened.sort(key=lambda h: h.priority_rank)
+    return flattened

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any
+from typing import Any, Sequence
 from urllib.parse import urljoin, urlparse, urlunparse
 
 import httpx
@@ -14,44 +14,112 @@ from carson.schemas import ProductVariant, SupplierProductPreview
 
 USER_AGENT = "CarsonBreweryManager/0.1 (+https://github.com/bradree13/carson)"
 
-ALLOWED_VENDOR_DOMAINS: tuple[tuple[str, str], ...] = (
-    ("morebeer.com", "MoreBeer"),
-    ("williamsbrewing.com", "Williams Brewing"),
-    ("greatfermentations.com", "Great Fermentations"),
-)
+DEFAULT_APPROVED_VENDORS: list[dict[str, Any]] = [
+    {
+        "id": None,
+        "name": "MoreBeer",
+        "priority_rank": 1,
+        "website_url": "https://morebeer.com",
+        "search_url_template": "https://morebeer.com/search?q={query}",
+        "platform_type": "shopify",
+    },
+    {
+        "id": None,
+        "name": "Williams Brewing",
+        "priority_rank": 2,
+        "website_url": "https://www.williamsbrewing.com",
+        "search_url_template": "https://www.williamsbrewing.com/Search?Keywords={query}",
+        "platform_type": "custom",
+    },
+    {
+        "id": None,
+        "name": "Great Fermentations",
+        "priority_rank": 3,
+        "website_url": "https://www.greatfermentations.com",
+        "search_url_template": "https://www.greatfermentations.com/shop?search={query}",
+        "platform_type": "odoo",
+    },
+]
 
 
 def canonicalize_product_url(url: str) -> str:
     """Strip storefront tracking/search query parameters like ?_pos=1&_psq=..."""
-    parsed = urlparse(url.strip())
+    raw = url.strip()
+    if raw and not re.match(r"^https?://", raw, re.I):
+        raw = f"https://{raw}"
+    parsed = urlparse(raw)
     scheme = parsed.scheme or "https"
     netloc = parsed.netloc
     path = parsed.path.rstrip("/")
     return urlunparse((scheme, netloc, path, "", "", ""))
 
 
-def detect_supplier_name(url: str) -> str:
-    host = urlparse(url).netloc.lower()
-    for domain, label in ALLOWED_VENDOR_DOMAINS:
-        if host == domain or host.endswith(f".{domain}"):
-            return label
-    return host.replace("www.", "") or "Custom Vendor"
+def extract_root_domain(url: str) -> str:
+    raw = url.strip()
+    if raw and not re.match(r"^https?://", raw, re.I):
+        raw = f"https://{raw}"
+    host = urlparse(raw).netloc.lower()
+    if host.startswith("www."):
+        host = host[4:]
+    return host
 
 
-def is_allowed_vendor_url(url: str) -> bool:
-    host = urlparse(url.strip()).netloc.lower()
-    return any(host == domain or host.endswith(f".{domain}") for domain, _ in ALLOWED_VENDOR_DOMAINS)
+def match_approved_vendor(
+    url: str,
+    approved_vendors: Sequence[dict[str, Any]] | None = None,
+) -> dict[str, Any] | None:
+    """Return the matching approved vendor dict for a URL, or None if not approved."""
+    vendors = approved_vendors if approved_vendors is not None else DEFAULT_APPROVED_VENDORS
+    host = extract_root_domain(url)
+    if not host:
+        return None
+    for v in vendors:
+        v_domain = extract_root_domain(str(v.get("website_url") or ""))
+        if not v_domain:
+            continue
+        if host == v_domain or host.endswith(f".{v_domain}"):
+            return dict(v)
+    return None
 
 
-def validate_allowed_vendor_url(url: str) -> str:
-    """Ensure the URL belongs to MoreBeer, Williams Brewing, or Great Fermentations."""
+def is_allowed_vendor_url(
+    url: str,
+    approved_vendors: Sequence[dict[str, Any]] | None = None,
+) -> bool:
+    return match_approved_vendor(url, approved_vendors) is not None
+
+
+def validate_allowed_vendor_url(
+    url: str,
+    approved_vendors: Sequence[dict[str, Any]] | None = None,
+) -> tuple[str, dict[str, Any]]:
+    """
+    Validate that the URL belongs to one of the user's approved vendors.
+    Returns (canonical_url, matched_vendor_dict).
+    """
+    vendors = list(approved_vendors) if approved_vendors is not None else list(DEFAULT_APPROVED_VENDORS)
     canonical = canonicalize_product_url(url)
-    if not canonical or not is_allowed_vendor_url(canonical):
-        raise ValueError(
-            "Inventory items must use a product URL from MoreBeer (morebeer.com), "
-            "Williams Brewing (williamsbrewing.com), or Great Fermentations (greatfermentations.com)."
+    matched = match_approved_vendor(canonical, vendors)
+    if not canonical or not matched:
+        names = ", ".join(
+            f"{v['name']} ({extract_root_domain(str(v.get('website_url') or ''))})"
+            for v in vendors
         )
-    return canonical
+        raise ValueError(
+            f"URL is not from an approved vendor. Approved vendors: {names or 'None configured'}. "
+            "You can add approved vendors in Equipment & Vendors."
+        )
+    return canonical, matched
+
+
+def detect_supplier_name(
+    url: str,
+    approved_vendors: Sequence[dict[str, Any]] | None = None,
+) -> str:
+    matched = match_approved_vendor(url, approved_vendors)
+    if matched:
+        return str(matched["name"])
+    return extract_root_domain(url) or "Custom Vendor"
 
 
 def _parse_variant_weight_g(title: str) -> float | None:
@@ -196,9 +264,11 @@ def _extract_common_specs_from_text(
     return out
 
 
-def parse_morebeer_shopify_json(
+def parse_shopify_product_json(
     canonical_url: str,
     product_json: dict[str, Any],
+    supplier_name: str = "MoreBeer",
+    vendor_id: str | None = None,
     datasheet_url: str = "",
 ) -> SupplierProductPreview:
     p = product_json.get("product") or product_json
@@ -250,7 +320,8 @@ def parse_morebeer_shopify_json(
 
     return SupplierProductPreview(
         canonical_url=canonical_url,
-        supplier_name="MoreBeer",
+        supplier_name=supplier_name,
+        vendor_id=vendor_id,
         name=title,
         category=category,  # type: ignore[arg-type]
         unit_kind=unit_kind,  # type: ignore[arg-type]
@@ -263,9 +334,18 @@ def parse_morebeer_shopify_json(
     )
 
 
-def parse_generic_product_html(canonical_url: str, html: str) -> SupplierProductPreview:
+# Backwards-compatible alias for existing tests
+parse_morebeer_shopify_json = parse_shopify_product_json
+
+
+def parse_generic_product_html(
+    canonical_url: str,
+    html: str,
+    supplier_name: str | None = None,
+    vendor_id: str | None = None,
+) -> SupplierProductPreview:
     soup = BeautifulSoup(html, "html.parser")
-    supplier_name = detect_supplier_name(canonical_url)
+    resolved_supplier = supplier_name or detect_supplier_name(canonical_url)
 
     title = ""
     brand = ""
@@ -322,7 +402,8 @@ def parse_generic_product_html(canonical_url: str, html: str) -> SupplierProduct
 
     return SupplierProductPreview(
         canonical_url=canonical_url,
-        supplier_name=supplier_name,
+        supplier_name=resolved_supplier,
+        vendor_id=vendor_id,
         name=title,
         category=category,  # type: ignore[arg-type]
         unit_kind=unit_kind,  # type: ignore[arg-type]
@@ -335,29 +416,56 @@ def parse_generic_product_html(canonical_url: str, html: str) -> SupplierProduct
     )
 
 
-async def fetch_supplier_product(url: str, enforce_allowed_vendors: bool = True) -> SupplierProductPreview:
-    canonical_url = validate_allowed_vendor_url(url) if enforce_allowed_vendors else canonicalize_product_url(url)
-    host = urlparse(canonical_url).netloc.lower()
+async def fetch_supplier_product(
+    url: str,
+    approved_vendors: Sequence[dict[str, Any]] | None = None,
+    enforce_allowed_vendors: bool = True,
+) -> SupplierProductPreview:
+    matched_vendor: dict[str, Any] | None = None
+    if enforce_allowed_vendors:
+        canonical_url, matched_vendor = validate_allowed_vendor_url(url, approved_vendors)
+    else:
+        canonical_url = canonicalize_product_url(url)
+        matched_vendor = match_approved_vendor(canonical_url, approved_vendors)
+
+    supplier_name = str(matched_vendor["name"]) if matched_vendor else detect_supplier_name(canonical_url, approved_vendors)
+    vendor_id = matched_vendor.get("id") if matched_vendor else None
+    platform_type = str(matched_vendor.get("platform_type") or "custom").lower() if matched_vendor else "custom"
 
     async with httpx.AsyncClient(
         timeout=12.0,
         follow_redirects=True,
         headers={"User-Agent": USER_AGENT},
     ) as client:
-        if "morebeer.com" in host and "/products/" in canonical_url:
-            json_resp = await client.get(f"{canonical_url}.json")
-            if json_resp.status_code == 200:
-                datasheet_url = ""
-                try:
-                    html_resp = await client.get(canonical_url)
-                    if html_resp.status_code == 200:
-                        m_pdf = re.search(r'https?://[^\s"\'<>]+\.pdf[^\s"\'<>]*', html_resp.text, re.I)
-                        if m_pdf:
-                            datasheet_url = m_pdf.group(0)
-                except Exception:
-                    pass
-                return parse_morebeer_shopify_json(canonical_url, json_resp.json(), datasheet_url=datasheet_url)
+        # Use Shopify JSON endpoint for any approved Shopify vendor (MoreBeer, Northern Brewer, Yakima Valley Hops, etc.)
+        if (platform_type == "shopify" or "/products/" in canonical_url) and "/products/" in canonical_url:
+            try:
+                json_resp = await client.get(f"{canonical_url}.json")
+                if json_resp.status_code == 200 and "product" in json_resp.json():
+                    datasheet_url = ""
+                    try:
+                        html_resp = await client.get(canonical_url)
+                        if html_resp.status_code == 200:
+                            m_pdf = re.search(r'https?://[^\s"\'<>]+\.pdf[^\s"\'<>]*', html_resp.text, re.I)
+                            if m_pdf:
+                                datasheet_url = m_pdf.group(0)
+                    except Exception:
+                        pass
+                    return parse_shopify_product_json(
+                        canonical_url,
+                        json_resp.json(),
+                        supplier_name=supplier_name,
+                        vendor_id=vendor_id,
+                        datasheet_url=datasheet_url,
+                    )
+            except Exception:
+                pass
 
         resp = await client.get(canonical_url)
         resp.raise_for_status()
-        return parse_generic_product_html(canonical_url, resp.text)
+        return parse_generic_product_html(
+            canonical_url,
+            resp.text,
+            supplier_name=supplier_name,
+            vendor_id=vendor_id,
+        )

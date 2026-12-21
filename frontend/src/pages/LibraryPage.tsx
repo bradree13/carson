@@ -378,7 +378,7 @@ function AntigravityConvertModal({ recipe, onClose }: { recipe: LibraryRecipe; o
             <div className="py-12 text-center space-y-3">
               <Loader2 className="w-8 h-8 text-amber-400 animate-spin mx-auto" />
               <div className="font-medium text-slate-200">
-                Antigravity is matching ingredients & searching MoreBeer, Williams Brewing, and Great Fermentations…
+                Antigravity is matching ingredients & searching your approved vendors in priority order…
               </div>
               <div className="text-xs text-slate-400">
                 Recommending close inventory matches and verified vendor links for any missing items
@@ -487,7 +487,7 @@ function AntigravityConvertModal({ recipe, onClose }: { recipe: LibraryRecipe; o
                             <input
                               value={customUrlByKey[key] ?? ''}
                               onChange={(e) => setCustomUrlByKey((p) => ({ ...p, [key]: e.target.value }))}
-                              placeholder="Or paste MoreBeer / Williams / Great Fermentations URL…"
+                              placeholder="Or paste an approved vendor product URL…"
                               className="flex-1 px-2.5 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-xs"
                             />
                             <button

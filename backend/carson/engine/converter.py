@@ -5,12 +5,16 @@ import json
 import os
 import re
 import shutil
-from typing import Any, Literal
+from typing import Any, Literal, Sequence
 
 from pydantic import BaseModel, Field
 
 from carson.engine.units import normalize_ingredient_name
-from carson.importers.suppliers import detect_supplier_name, is_allowed_vendor_url
+from carson.importers.suppliers import (
+    DEFAULT_APPROVED_VENDORS,
+    detect_supplier_name,
+    is_allowed_vendor_url,
+)
 from carson.importers.vendor_search import VendorSearchHit, search_preferred_vendors
 
 
@@ -111,6 +115,7 @@ def _heuristic_convert(
     flat_ingredients: list[dict[str, Any]],
     inventory: list[dict[str, Any]],
     vendor_hits_by_key: dict[str, list[VendorSearchHit]],
+    vendor_names_label: str,
 ) -> list[IngredientConversionItem]:
     inv_by_cat: dict[str, list[dict[str, Any]]] = {"fermentable": [], "hop": [], "yeast": [], "misc": []}
     for inv in inventory:
@@ -180,7 +185,7 @@ def _heuristic_convert(
                     reasoning=(
                         f"Not found in inventory. Recommended vendor item: {top_hit.title} ({top_hit.vendor_name})."
                         if top_hit
-                        else "Not found in inventory. Search MoreBeer, Williams Brewing, or Great Fermentations to add."
+                        else f"Not found in inventory. Search approved vendors ({vendor_names_label}) to add."
                     ),
                 )
             )
@@ -191,13 +196,11 @@ def _extract_json_object(raw_stdout: str) -> dict[str, Any] | None:
     text = raw_stdout.strip()
     if not text:
         return None
-    # Try direct JSON parse first
     try:
         parsed = json.loads(text)
         if isinstance(parsed, dict):
             if "conversions" in parsed:
                 return parsed
-            # Unwrap agy --output-format json envelope (e.g. {"response": "..."} or {"result": "..."})
             for k in ("response", "result", "text", "content"):
                 inner = parsed.get(k)
                 if isinstance(inner, dict) and "conversions" in inner:
@@ -209,7 +212,6 @@ def _extract_json_object(raw_stdout: str) -> dict[str, Any] | None:
     except json.JSONDecodeError:
         pass
 
-    # Fallback: find fenced or raw JSON block containing "conversions"
     m = re.search(r"\{[\s\S]*\"conversions\"[\s\S]*\}", text)
     if m:
         try:
@@ -262,13 +264,20 @@ async def convert_library_recipe_ingredients(
     recipe_name: str,
     recipe_spec: dict[str, Any],
     inventory_items: list[dict[str, Any]],
+    approved_vendors: Sequence[dict[str, Any]] | None = None,
     skip_vendor_search: bool = False,
 ) -> RecipeConversionPreview:
     """
     Convert a Library recipe's free-text ingredients into Inventory items using Antigravity (agy).
-    When an ingredient is not in inventory, recommends the closest inventory substitute AND
-    searches MoreBeer, Williams Brewing, and Great Fermentations for a product link to add.
+    Uses the user's dynamic approved vendor list in priority order.
     """
+    vendors = sorted(
+        list(approved_vendors) if approved_vendors is not None else list(DEFAULT_APPROVED_VENDORS),
+        key=lambda v: (int(v.get("priority_rank") or 99), str(v.get("name") or "")),
+    )
+    vendor_priority_str = " > ".join(f"{v['name']} (priority {v.get('priority_rank', '?')})" for v in vendors) or "No approved vendors"
+    vendor_names_label = ", ".join(str(v["name"]) for v in vendors) or "approved vendors"
+
     flat: list[dict[str, Any]] = []
     for idx, f in enumerate(recipe_spec.get("fermentables") or []):
         flat.append({
@@ -306,13 +315,17 @@ async def convert_library_recipe_ingredients(
             "amount_display": str(m.get("amount", "")),
         })
 
-    # Step 1: Search the 3 approved vendors concurrently for ingredients not identically matched in inventory
     inv_exact_keys = {(i["category"], i["normalized_name"]) for i in inventory_items}
     vendor_hits_by_key: dict[str, list[VendorSearchHit]] = {}
 
-    if not skip_vendor_search:
+    if not skip_vendor_search and vendors:
         async def _search_one(ing: dict[str, Any]) -> tuple[str, list[VendorSearchHit]]:
-            hits = await search_preferred_vendors(ing["name"], category=ing["category"], limit_per_vendor=2)
+            hits = await search_preferred_vendors(
+                ing["name"],
+                category=ing["category"],
+                limit_per_vendor=2,
+                approved_vendors=vendors,
+            )
             return ing["key"], hits
 
         to_search = [
@@ -324,7 +337,6 @@ async def convert_library_recipe_ingredients(
             for k, hits in pairs:
                 vendor_hits_by_key[k] = hits
 
-    # Step 2: Build compact JSON context and invoke Antigravity (agy)
     compact_inventory = [
         {
             "id": i["id"],
@@ -350,7 +362,7 @@ async def convert_library_recipe_ingredients(
         "For EACH ingredient in the Library Recipe, convert it to an item from the user's current Inventory.\n"
         "Rules:\n"
         "1. If an exact or equivalent brand/cultivar exists in Inventory, set match_status='exact_inventory' and matched_inventory_id.\n"
-        "2. If NOT in Inventory, recommend the closest brewing substitute from Inventory in recommended_inventory_id (if a sensible substitute exists in the same category, setting match_status='close_inventory_match'; otherwise match_status='no_inventory_match') AND select the best product URL from vendor_search_results for recommended_vendor_url (preferring MoreBeer > Williams Brewing > Great Fermentations).\n"
+        f"2. If NOT in Inventory, recommend the closest brewing substitute from Inventory in recommended_inventory_id (setting match_status='close_inventory_match'; otherwise 'no_inventory_match') AND select the best product URL from vendor_search_results for recommended_vendor_url, strictly preferring approved vendor priority: {vendor_priority_str}.\n"
         "3. ONLY use inventory IDs present in current_inventory and ONLY use URLs present in vendor_search_results.\n"
         "4. Return JSON strictly matching the schema.\n\n"
         f"Recipe: {recipe_name}\n"
@@ -372,7 +384,7 @@ async def convert_library_recipe_ingredients(
         merged: list[IngredientConversionItem] = []
         fallback_items = {
             f"{it.category}:{it.index}": it
-            for it in _heuristic_convert(flat, inventory_items, vendor_hits_by_key)
+            for it in _heuristic_convert(flat, inventory_items, vendor_hits_by_key, vendor_names_label)
         }
         for ing in flat:
             k = ing["key"]
@@ -385,7 +397,11 @@ async def convert_library_recipe_ingredients(
             matched_id = c.get("matched_inventory_id") if c.get("matched_inventory_id") in inv_by_id else None
             rec_inv_id = c.get("recommended_inventory_id") if c.get("recommended_inventory_id") in inv_by_id else None
             raw_v_url = c.get("recommended_vendor_url")
-            valid_v_url = raw_v_url if (isinstance(raw_v_url, str) and is_allowed_vendor_url(raw_v_url)) else None
+            valid_v_url = (
+                raw_v_url
+                if (isinstance(raw_v_url, str) and is_allowed_vendor_url(raw_v_url, vendors))
+                else None
+            )
             if not valid_v_url and fb.recommended_vendor_url:
                 valid_v_url = fb.recommended_vendor_url
 
@@ -406,7 +422,7 @@ async def convert_library_recipe_ingredients(
                     recommended_inventory_id=rec_inv_id,
                     recommended_inventory_name=inv_by_id[rec_inv_id]["name"] if rec_inv_id else None,
                     recommended_vendor_url=valid_v_url,
-                    recommended_vendor_name=hit_meta.vendor_name if hit_meta else (detect_supplier_name(valid_v_url) if valid_v_url else None),
+                    recommended_vendor_name=hit_meta.vendor_name if hit_meta else (detect_supplier_name(valid_v_url, vendors) if valid_v_url else None),
                     recommended_vendor_title=hit_meta.title if hit_meta else fb.recommended_vendor_title,
                     vendor_candidates=vendor_hits_by_key.get(k, []),
                     reasoning=str(c.get("reasoning") or fb.reasoning),
@@ -417,15 +433,15 @@ async def convert_library_recipe_ingredients(
             library_recipe_id=library_recipe_id,
             recipe_name=recipe_name,
             conversion_engine="antigravity",
-            engine_note="Matched and recommended using Antigravity (agy) + live MoreBeer/Williams/Great Fermentations search.",
+            engine_note=f"Matched and recommended using Antigravity (agy) + live search across: {vendor_names_label}.",
             items=merged,
         )
 
-    fallback = _heuristic_convert(flat, inventory_items, vendor_hits_by_key)
+    fallback = _heuristic_convert(flat, inventory_items, vendor_hits_by_key, vendor_names_label)
     return RecipeConversionPreview(
         library_recipe_id=library_recipe_id,
         recipe_name=recipe_name,
         conversion_engine="heuristic_fallback",
-        engine_note="Used built-in brewing matcher + live vendor search (Antigravity CLI unavailable or disabled).",
+        engine_note=f"Used built-in brewing matcher + live search across: {vendor_names_label}.",
         items=fallback,
     )

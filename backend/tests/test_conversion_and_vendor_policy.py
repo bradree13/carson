@@ -187,3 +187,74 @@ def test_antigravity_conversion_preview_and_mapped_promotion(client: TestClient,
     assert ferm0["inventory_item_id"] == mo_id
     assert ferm0["name"] == "Maris Otter Pale Ale Malt"
     assert ferm0["color_lovibond"] == 3.0
+
+
+def test_dynamic_approved_vendors_add_reorder_delete(client: TestClient):
+    # Preloaded with the 3 default vendors in priority order
+    initial = client.get("/api/v1/vendors").json()
+    assert [v["name"] for v in initial] == ["MoreBeer", "Williams Brewing", "Great Fermentations"]
+    assert [v["priority_rank"] for v in initial] == [1, 2, 3]
+
+    # Before adding Yakima Valley Hops, its URL is rejected
+    before = client.post(
+        "/api/v1/inventory/from-url",
+        json={"url": "https://yakimavalleyhops.com/products/citra-hop-pellets"},
+    )
+    assert before.status_code == 422
+
+    # Add Yakima Valley Hops to the Approved Vendors list
+    added = client.post(
+        "/api/v1/vendors",
+        json={
+            "name": "Yakima Valley Hops",
+            "website_url": "https://yakimavalleyhops.com",
+            "platform_type": "shopify",
+        },
+    )
+    assert added.status_code == 201
+    yvh = added.json()
+    assert yvh["priority_rank"] == 4
+
+    # Reorder priority so Yakima Valley Hops becomes #1!
+    reordered = client.post(
+        "/api/v1/vendors/reorder",
+        json=[yvh["id"], initial[0]["id"], initial[1]["id"], initial[2]["id"]],
+    )
+    assert reordered.status_code == 200
+    assert [v["name"] for v in reordered.json()] == [
+        "Yakima Valley Hops",
+        "MoreBeer",
+        "Williams Brewing",
+        "Great Fermentations",
+    ]
+    assert [v["priority_rank"] for v in reordered.json()] == [1, 2, 3, 4]
+
+    # Now Yakima Valley Hops URL is accepted for Inventory!
+    yvh_preview = SupplierProductPreview(
+        canonical_url="https://yakimavalleyhops.com/products/citra-hop-pellets",
+        supplier_name="Yakima Valley Hops",
+        vendor_id=yvh["id"],
+        name="Citra Hop Pellets",
+        category="hop",
+        unit_kind="mass_g",
+        alpha_acid_pct=13.5,
+        hop_form="pellet",
+    )
+    with patch("carson.routers.inventory.fetch_supplier_product", new=AsyncMock(return_value=yvh_preview)):
+        ok = client.post(
+            "/api/v1/inventory/from-url",
+            json={"url": "https://yakimavalleyhops.com/products/citra-hop-pellets"},
+        )
+        assert ok.status_code == 201
+        assert ok.json()["supplier_name"] == "Yakima Valley Hops"
+
+    # Delete Great Fermentations from approved vendors -> its URLs are now rejected
+    gf_id = initial[2]["id"]
+    del_resp = client.delete(f"/api/v1/vendors/{gf_id}")
+    assert del_resp.status_code == 204
+
+    rejected_gf = client.post(
+        "/api/v1/inventory/from-url",
+        json={"url": "https://www.greatfermentations.com/shop/cascade-hop-pellets-pound-78957"},
+    )
+    assert rejected_gf.status_code == 422

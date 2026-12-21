@@ -28,6 +28,12 @@ from carson.schemas import (
 router = APIRouter(prefix="/api/v1/inventory", tags=["inventory"])
 
 
+
+def _load_approved_vendors() -> list[dict[str, Any]]:
+    with get_db() as conn:
+        rows = conn.execute("SELECT * FROM vendors ORDER BY priority_rank ASC, name ASC").fetchall()
+    return [dict(r) for r in rows]
+
 def _get_reserved_map(conn: sqlite3.Connection) -> dict[str, float]:
     rows = conn.execute(
         """
@@ -242,25 +248,18 @@ async def vendor_search(
     category: str | None = Query(default=None),
 ) -> list[VendorSearchHit]:
     """Live product search across MoreBeer, Williams Brewing, and Great Fermentations."""
-    return await search_preferred_vendors(q, category=category, limit_per_vendor=3)
+    return await search_preferred_vendors(q, category=category, limit_per_vendor=3, approved_vendors=_load_approved_vendors())
 
 
 @router.post("/fetch-supplier-url", response_model=SupplierProductPreview)
 async def fetch_supplier_url_preview(req: SupplierFetchRequest) -> SupplierProductPreview:
+    approved = _load_approved_vendors()
     try:
-        preview = await fetch_supplier_product(req.url, enforce_allowed_vendors=True)
+        preview = await fetch_supplier_product(req.url, approved_vendors=approved, enforce_allowed_vendors=True)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not fetch supplier URL: {exc}") from exc
-
-    with get_db() as conn:
-        row = conn.execute(
-            "SELECT id FROM vendors WHERE LOWER(name) = LOWER(?)",
-            (preview.supplier_name,),
-        ).fetchone()
-        if row:
-            preview.vendor_id = row["id"]
     return preview
 
 
@@ -271,8 +270,9 @@ async def create_inventory_from_url(req: InventoryFromUrlIn) -> InventoryItemOut
     Ingredient name and characteristics come strictly from the vendor website; quantity defaults to 0
     and storage location defaults to blank (both optional and user-editable).
     """
+    approved = _load_approved_vendors()
     try:
-        canonical_url = validate_allowed_vendor_url(req.url)
+        canonical_url, _matched_vendor = validate_allowed_vendor_url(req.url, approved_vendors=approved)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -287,7 +287,7 @@ async def create_inventory_from_url(req: InventoryFromUrlIn) -> InventoryItemOut
             return _row_to_inventory_out(existing, reserved_map)
 
     try:
-        preview = await fetch_supplier_product(canonical_url, enforce_allowed_vendors=True)
+        preview = await fetch_supplier_product(canonical_url, approved_vendors=approved, enforce_allowed_vendors=True)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Failed to scrape vendor product page: {exc}") from exc
 
@@ -312,10 +312,15 @@ def get_inventory_item(item_id: str) -> InventoryItemOut:
 @router.post("", response_model=InventoryItemOut, status_code=201)
 def create_inventory_item(payload: InventoryItemIn) -> InventoryItemOut:
     """Create an inventory item (enforces MoreBeer, Williams Brewing, or Great Fermentations URL)."""
+    approved = _load_approved_vendors()
     try:
-        canonical_url = validate_allowed_vendor_url(payload.supplier_url)
+        canonical_url, matched_vendor = validate_allowed_vendor_url(payload.supplier_url, approved_vendors=approved)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not payload.supplier_name:
+        payload.supplier_name = str(matched_vendor["name"])
+    if not payload.vendor_id and matched_vendor.get("id"):
+        payload.vendor_id = str(matched_vendor["id"])
 
     with get_db() as conn:
         iid = _insert_inventory_record(conn, payload, canonical_url)
@@ -384,7 +389,7 @@ async def refresh_inventory_from_vendor(item_id: str) -> InventoryItemOut:
         supplier_url = existing["supplier_url"]
 
     try:
-        preview = await fetch_supplier_product(supplier_url, enforce_allowed_vendors=True)
+        preview = await fetch_supplier_product(supplier_url, approved_vendors=_load_approved_vendors(), enforce_allowed_vendors=True)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not refresh vendor page: {exc}") from exc
 

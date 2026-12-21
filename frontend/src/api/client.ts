@@ -438,6 +438,18 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
+  updateVendor: (id: string, payload: Omit<Vendor, 'id'>) =>
+    request<Vendor>(`/api/v1/vendors/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  reorderVendors: (vendorIds: string[]) =>
+    request<Vendor[]>('/api/v1/vendors/reorder', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(vendorIds),
+    }),
   deleteVendor: (id: string) =>
     request<void>(`/api/v1/vendors/${id}`, { method: 'DELETE' }),
 

@@ -235,19 +235,43 @@ def list_vendors() -> list[VendorOut]:
 @router.post("/vendors", response_model=VendorOut, status_code=201)
 def create_vendor(payload: VendorIn) -> VendorOut:
     vid = new_id()
+    website = payload.website_url.strip().rstrip("/")
+    if website and not website.startswith(("http://", "https://")):
+        website = f"https://{website}"
+    search_tmpl = payload.search_url_template.strip()
+    if not search_tmpl and website:
+        if payload.platform_type == "shopify":
+            search_tmpl = f"{website}/search?q={{query}}"
+        elif payload.platform_type == "odoo":
+            search_tmpl = f"{website}/shop?search={{query}}"
+
     try:
         with get_db() as conn:
+            rank = payload.priority_rank
+            if rank >= 99:
+                max_r = conn.execute("SELECT COALESCE(MAX(priority_rank), 0) FROM vendors").fetchone()[0]
+                rank = int(max_r) + 1
             conn.execute(
                 """
                 INSERT INTO vendors (id, name, priority_rank, website_url, search_url_template, platform_type, notes)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (vid, payload.name.strip(), payload.priority_rank, payload.website_url.strip(), payload.search_url_template.strip(), payload.platform_type, payload.notes),
+                (vid, payload.name.strip(), rank, website, search_tmpl, payload.platform_type, payload.notes),
             )
             row = conn.execute("SELECT * FROM vendors WHERE id = ?", (vid,)).fetchone()
     except sqlite3.IntegrityError as exc:
         raise HTTPException(status_code=409, detail="Vendor already exists") from exc
     return VendorOut(**dict(row))
+
+
+@router.post("/vendors/reorder", response_model=list[VendorOut])
+def reorder_vendors(vendor_ids: list[str]) -> list[VendorOut]:
+    """Set approved vendor priority_rank (1..N) based on the supplied ordered list of vendor IDs."""
+    with get_db() as conn:
+        for idx, vid in enumerate(vendor_ids, start=1):
+            conn.execute("UPDATE vendors SET priority_rank = ? WHERE id = ?", (idx, vid))
+        rows = conn.execute("SELECT * FROM vendors ORDER BY priority_rank ASC, name ASC").fetchall()
+    return [VendorOut(**dict(r)) for r in rows]
 
 
 @router.put("/vendors/{vendor_id}", response_model=VendorOut)

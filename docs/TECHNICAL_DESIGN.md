@@ -2,7 +2,7 @@
 
 **Project:** Carson (Big Trees Brewing Management System)  
 **Repository:** `skullcreak/carson`  
-**Version:** 1.2  
+**Version:** 1.3  
 **Date:** December 20, 2026  
 **Related Document:** [PRD.md](./PRD.md)
 
@@ -845,7 +845,7 @@ When the user pastes any supplier product link into the Inventory or Order form:
 
 * **Library vs. Inventory Boundary:**
   * `library_recipes` preserves raw text descriptions for malt names, hop varieties, and yeast names imported from Brewfather, AHA, or BeerXML.
-  * `inventory_items` enforces `validate_allowed_vendor_url(url)` restricting all items to `morebeer.com`, `williamsbrewing.com`, and `greatfermentations.com`. Ingredient names and characteristics are scraped authoritatively from the vendor page (`POST /api/v1/inventory/from-url` supports link-only creation with `quantity = 0` and blank `location_text`). Only `quantity`, freeform `location_text`, `reorder_threshold`, `best_before_date`, and `notes` are user-editable (`PATCH /api/v1/inventory/{id}`); website specs can be re-synced anytime via `POST /api/v1/inventory/{id}/refresh`.
+  * `inventory_items` dynamically loads the `vendors` table (`ORDER BY priority_rank ASC`) and enforces `validate_allowed_vendor_url(url, approved_vendors)` against the user's current Approved Vendor list (preloaded with MoreBeer, Williams Brewing, and Great Fermentations; add/delete/reorder via `/api/v1/vendors` and `POST /api/v1/vendors/reorder`). Ingredient names and characteristics are scraped authoritatively from the vendor page (`POST /api/v1/inventory/from-url` supports link-only creation with `quantity = 0` and blank `location_text`). Only `quantity`, freeform `location_text`, `reorder_threshold`, `best_before_date`, and `notes` are user-editable (`PATCH /api/v1/inventory/{id}`); website specs can be re-synced anytime via `POST /api/v1/inventory/{id}/refresh`.
 * **Live Preferred-Vendor Search (`backend/carson/importers/vendor_search.py`):**
   * Concurrently queries **MoreBeer** (`/search/suggest.json`), **Williams Brewing** (`/Search?Keywords=...`), and **Great Fermentations** (`/shop?search=...`) in ranked priority order.
 * **Antigravity (`agy`) Recipe Promotion Pipeline (`POST /api/v1/library/{id}/convert-preview` → `POST /api/v1/library/{id}/promote`):**

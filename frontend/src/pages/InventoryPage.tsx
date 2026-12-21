@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import {
   ExternalLink,
   History,
@@ -51,6 +52,8 @@ export function InventoryPage() {
   const [ledgerItem, setLedgerItem] = useState<InventoryItem | null>(null);
 
   const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: api.getSettings });
+  const { data: vendors = [] } = useQuery({ queryKey: ['vendors'], queryFn: api.listVendors });
+  const vendorNames = vendors.map((v) => v.name).join(' · ') || 'No approved vendors configured';
   const prefs = settings?.units ?? DEFAULT_UNITS;
 
   const { data: items = [], isLoading } = useQuery({
@@ -97,7 +100,7 @@ export function InventoryPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Inventory</h1>
           <p className="text-sm text-slate-400">
-            Vendor-sourced ingredients from <strong>MoreBeer</strong>, <strong>Williams Brewing</strong> & <strong>Great Fermentations</strong>
+            Approved vendors: <strong>{vendorNames}</strong> · <Link to="/equipment" className="text-amber-400 hover:underline">Manage Vendors</Link>
           </p>
         </div>
         <button
@@ -143,7 +146,7 @@ export function InventoryPage() {
         <div className="bg-slate-900 border border-dashed border-slate-700 rounded-2xl p-10 text-center space-y-3">
           <p className="text-slate-300 font-medium">No inventory items yet.</p>
           <p className="text-sm text-slate-400 max-w-md mx-auto">
-            Add any malt, hop, yeast, or misc by pasting a link from <strong>MoreBeer</strong>, <strong>Williams Brewing</strong>, or <strong>Great Fermentations</strong> (or searching directly). Quantity and storage location are optional.
+            Add any malt, hop, yeast, or misc by pasting a link from your approved vendors (<strong>{vendorNames}</strong>) or searching directly. Quantity and storage location are optional.
           </p>
           <button
             onClick={() => setShowAdd(true)}
@@ -324,6 +327,8 @@ function InventoryRowCard({
 
 function AddByVendorUrlModal({ prefs, onClose }: { prefs: UnitPrefs; onClose: () => void }) {
   const qc = useQueryClient();
+  const { data: approvedVendors = [] } = useQuery({ queryKey: ['vendors'], queryFn: api.listVendors });
+  const vendorListLabel = approvedVendors.map((v) => v.name).join(' · ') || 'None configured';
   const [urlInput, setUrlInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchHits, setSearchHits] = useState<VendorSearchHit[]>([]);
@@ -420,7 +425,7 @@ function AddByVendorUrlModal({ prefs, onClose }: { prefs: UnitPrefs; onClose: ()
         <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
           <div>
             <h2 className="font-bold text-lg">Add Ingredient from Vendor Website</h2>
-            <p className="text-xs text-slate-400">MoreBeer · Williams Brewing · Great Fermentations only</p>
+            <p className="text-xs text-slate-400">Approved vendors only ({vendorListLabel})</p>
           </div>
           <button onClick={onClose} className="p-2 text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
         </div>
@@ -437,7 +442,7 @@ function AddByVendorUrlModal({ prefs, onClose }: { prefs: UnitPrefs; onClose: ()
               <input
                 value={urlInput}
                 onChange={(e) => setUrlInput(e.target.value)}
-                placeholder="https://morebeer.com/products/... or williamsbrewing.com / greatfermentations.com"
+                placeholder="Paste a product URL from any approved vendor…"
                 className="flex-1 px-3 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs"
               />
               <button
@@ -454,7 +459,7 @@ function AddByVendorUrlModal({ prefs, onClose }: { prefs: UnitPrefs; onClose: ()
           {/* Or Search Approved Vendors Live */}
           <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3.5 space-y-2.5">
             <div className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-amber-400" /> Or Search MoreBeer, Williams Brewing & Great Fermentations
+              <Sparkles className="w-3.5 h-3.5 text-amber-400" /> Or Search Approved Vendors (in priority order)
             </div>
             <div className="flex gap-2">
               <input

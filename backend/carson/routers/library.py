@@ -306,12 +306,14 @@ async def convert_library_recipe_preview(
         if not lib:
             raise HTTPException(status_code=404, detail="Library recipe not found")
         inv_rows = conn.execute("SELECT * FROM inventory_items ORDER BY category ASC, name ASC").fetchall()
+        vendor_rows = conn.execute("SELECT * FROM vendors ORDER BY priority_rank ASC, name ASC").fetchall()
 
     inventory_dicts: list[dict[str, Any]] = []
     for r in inv_rows:
         d = dict(r)
         d["similar_varieties"] = json.loads(d.get("similar_varieties_json") or "[]")
         inventory_dicts.append(d)
+    approved_vendors = [dict(r) for r in vendor_rows]
 
     spec_dict = json.loads(lib["recipe_spec_json"])
     return await convert_library_recipe_ingredients(
@@ -319,6 +321,7 @@ async def convert_library_recipe_preview(
         recipe_name=lib["name"],
         recipe_spec=spec_dict,
         inventory_items=inventory_dicts,
+        approved_vendors=approved_vendors,
         skip_vendor_search=skip_vendor_search,
     )
 
