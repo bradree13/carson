@@ -320,6 +320,46 @@ export interface AppSettings {
   };
 }
 
+
+export interface VendorSearchHit {
+  vendor_name: string;
+  priority_rank: number;
+  title: string;
+  url: string;
+  price_usd?: number | null;
+}
+
+export interface IngredientConversionItem {
+  index: number;
+  category: IngredientCategory;
+  recipe_name: string;
+  amount_display: string;
+  match_status: 'exact_inventory' | 'close_inventory_match' | 'no_inventory_match';
+  matched_inventory_id?: string | null;
+  matched_inventory_name?: string | null;
+  recommended_inventory_id?: string | null;
+  recommended_inventory_name?: string | null;
+  recommended_vendor_url?: string | null;
+  recommended_vendor_name?: string | null;
+  recommended_vendor_title?: string | null;
+  vendor_candidates: VendorSearchHit[];
+  reasoning: string;
+}
+
+export interface RecipeConversionPreview {
+  library_recipe_id: string;
+  recipe_name: string;
+  conversion_engine: 'antigravity' | 'heuristic_fallback';
+  engine_note: string;
+  items: IngredientConversionItem[];
+}
+
+export interface IngredientMappingChoice {
+  category: IngredientCategory;
+  index: number;
+  inventory_item_id: string | null;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
   if (!res.ok) {
@@ -416,12 +456,34 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
-  updateInventory: (id: string, payload: any) =>
-    request<InventoryItem>(`/api/v1/inventory/${id}`, {
-      method: 'PUT',
+  vendorSearch: (q: string, category?: string) => {
+    const sp = new URLSearchParams({ q });
+    if (category) sp.set('category', category);
+    return request<VendorSearchHit[]>(`/api/v1/inventory/vendor-search?${sp.toString()}`);
+  },
+  createInventoryFromUrl: (payload: { url: string; quantity?: number; location_text?: string }) =>
+    request<InventoryItem>('/api/v1/inventory/from-url', {
+      method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
+  patchInventoryUserFields: (
+    id: string,
+    payload: {
+      quantity?: number;
+      location_text?: string;
+      reorder_threshold?: number | null;
+      best_before_date?: string | null;
+      notes?: string;
+    },
+  ) =>
+    request<InventoryItem>(`/api/v1/inventory/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  refreshInventoryFromVendor: (id: string) =>
+    request<InventoryItem>(`/api/v1/inventory/${id}/refresh`, { method: 'POST' }),
   adjustInventory: (id: string, payload: { mode: 'delta' | 'set'; amount: number; notes?: string }) =>
     request<InventoryItem>(`/api/v1/inventory/${id}/adjust`, {
       method: 'POST',
@@ -469,8 +531,14 @@ export const api = {
     }),
   deleteLibraryRecipe: (id: string) =>
     request<void>(`/api/v1/library/${id}`, { method: 'DELETE' }),
-  promoteLibraryRecipe: (id: string) =>
-    request<Recipe>(`/api/v1/library/${id}/promote`, { method: 'POST' }),
+  convertLibraryRecipePreview: (id: string) =>
+    request<RecipeConversionPreview>(`/api/v1/library/${id}/convert-preview`, { method: 'POST' }),
+  promoteLibraryRecipe: (id: string, payload?: { equipment_profile_id?: string | null; mappings?: IngredientMappingChoice[] }) =>
+    request<Recipe>(`/api/v1/library/${id}/promote`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload ?? {}),
+    }),
   importBrewfatherRecipesApi: (payload: { user_id?: string; api_key?: string; commit?: boolean }) =>
     request<any>('/api/v1/library/import/brewfather-api', {
       method: 'POST',

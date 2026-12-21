@@ -27,7 +27,7 @@ router = APIRouter(prefix="/api/v1/recipes", tags=["recipes"])
 
 
 def _compute_stock_readiness(conn: sqlite3.Connection, spec: RecipeSpec) -> StockReadiness:
-    inv_rows = conn.execute("SELECT normalized_name, category, quantity FROM inventory_items").fetchall()
+    inv_rows = conn.execute("SELECT id, normalized_name, category, quantity FROM inventory_items").fetchall()
     alias_rows = conn.execute(
         """
         SELECT a.alias_normalized, a.category, i.quantity
@@ -36,6 +36,7 @@ def _compute_stock_readiness(conn: sqlite3.Connection, spec: RecipeSpec) -> Stoc
         """
     ).fetchall()
 
+    stock_by_id: dict[str, float] = {r["id"]: float(r["quantity"] or 0.0) for r in inv_rows}
     stock: dict[tuple[str, str], float] = {}
     for r in inv_rows:
         key = (r["category"], r["normalized_name"])
@@ -44,24 +45,26 @@ def _compute_stock_readiness(conn: sqlite3.Connection, spec: RecipeSpec) -> Stoc
         key = (r["category"], r["alias_normalized"])
         stock[key] = stock.get(key, 0.0) + float(r["quantity"] or 0.0)
 
-    required: list[tuple[str, str, float]] = []
+    required: list[tuple[str, str, float, str | None]] = []
     for f in spec.fermentables:
-        required.append(("fermentable", f.name, f.amount_g))
+        required.append(("fermentable", f.name, f.amount_g, f.inventory_item_id))
     for h in spec.hops:
-        required.append(("hop", h.name, h.amount_g))
+        required.append(("hop", h.name, h.amount_g, h.inventory_item_id))
     for y in spec.yeasts:
-        required.append(("yeast", y.name, y.amount_count))
+        required.append(("yeast", y.name, y.amount_count, y.inventory_item_id))
     for m in spec.miscs:
-        required.append(("misc", m.name, m.amount))
+        required.append(("misc", m.name, m.amount, m.inventory_item_id))
 
     if not required:
         return StockReadiness(status="empty", matched_count=0, total_count=0, missing_items=[])
 
     matched = 0
     missing: list[str] = []
-    for cat, name, amt in required:
-        norm = normalize_ingredient_name(name)
-        avail = stock.get((cat, norm), 0.0)
+    for cat, name, amt, inv_id in required:
+        if inv_id and inv_id in stock_by_id:
+            avail = stock_by_id[inv_id]
+        else:
+            avail = stock.get((cat, normalize_ingredient_name(name)), 0.0)
         if avail >= amt and avail > 0:
             matched += 1
         else:

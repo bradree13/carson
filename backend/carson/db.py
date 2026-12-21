@@ -449,7 +449,7 @@ def _seed_defaults(conn: sqlite3.Connection) -> None:
                 "Williams Brewing",
                 2,
                 "https://www.williamsbrewing.com",
-                "https://www.williamsbrewing.com/Webpage/StoreSearch?Keywords={query}",
+                "https://www.williamsbrewing.com/Search?Keywords={query}",
                 "custom",
                 "Secondary preferred vendor.",
             ),

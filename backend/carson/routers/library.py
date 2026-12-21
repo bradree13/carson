@@ -4,10 +4,14 @@ import json
 import sqlite3
 from typing import Any
 
-from fastapi import APIRouter, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Body, File, HTTPException, Query, UploadFile
 
 from carson.db import get_db, new_id, utc_now
 from carson.engine.brewing import calculate_recipe_summary
+from carson.engine.converter import (
+    RecipeConversionPreview,
+    convert_library_recipe_ingredients,
+)
 from carson.importers.aha import fetch_aha_recipe_url, parse_aha_html, parse_aha_text
 from carson.importers.brewfather import (
     fetch_brewfather_recipes_api,
@@ -19,6 +23,7 @@ from carson.schemas import (
     ImportPreviewItem,
     LibraryRecipeIn,
     LibraryRecipeOut,
+    PromoteRecipeRequest,
     RecipeCalculationResult,
     RecipeOut,
     RecipeSpec,
@@ -287,20 +292,113 @@ async def import_recipe_file(file: UploadFile = File(...), commit: bool = Query(
     return {"previews": previews, "count": len(previews)}
 
 
+@router.post("/{library_id}/convert-preview", response_model=RecipeConversionPreview)
+async def convert_library_recipe_preview(
+    library_id: str,
+    skip_vendor_search: bool = Query(default=False),
+) -> RecipeConversionPreview:
+    """
+    Use Antigravity (agy) to convert each Library recipe ingredient into an Inventory item,
+    or recommend a close inventory substitute + live MoreBeer/Williams/Great Fermentations product links.
+    """
+    with get_db() as conn:
+        lib = conn.execute("SELECT * FROM library_recipes WHERE id = ?", (library_id,)).fetchone()
+        if not lib:
+            raise HTTPException(status_code=404, detail="Library recipe not found")
+        inv_rows = conn.execute("SELECT * FROM inventory_items ORDER BY category ASC, name ASC").fetchall()
+
+    inventory_dicts: list[dict[str, Any]] = []
+    for r in inv_rows:
+        d = dict(r)
+        d["similar_varieties"] = json.loads(d.get("similar_varieties_json") or "[]")
+        inventory_dicts.append(d)
+
+    spec_dict = json.loads(lib["recipe_spec_json"])
+    return await convert_library_recipe_ingredients(
+        library_recipe_id=library_id,
+        recipe_name=lib["name"],
+        recipe_spec=spec_dict,
+        inventory_items=inventory_dicts,
+        skip_vendor_search=skip_vendor_search,
+    )
+
+
 @router.post("/{library_id}/promote", response_model=RecipeOut, status_code=201)
-def promote_library_to_recipes(library_id: str, equipment_profile_id: str | None = None) -> RecipeOut:
+def promote_library_to_recipes(
+    library_id: str,
+    payload: PromoteRecipeRequest | None = Body(default=None),
+) -> RecipeOut:
+    """
+    Promote a Library recipe into My Recipes, applying resolved inventory mappings so each
+    ingredient carries its inventory_item_id, authoritative website name, and vendor characteristics.
+    """
     now = utc_now()
+    req = payload or PromoteRecipeRequest()
+
     with get_db() as conn:
         lib = conn.execute("SELECT * FROM library_recipes WHERE id = ?", (library_id,)).fetchone()
         if not lib:
             raise HTTPException(status_code=404, detail="Library recipe not found")
 
-        eq_id = equipment_profile_id
+        eq_id = req.equipment_profile_id
         if not eq_id:
-            eq = conn.execute("SELECT id, brewhouse_efficiency_pct FROM equipment_profiles ORDER BY is_default DESC LIMIT 1").fetchone()
+            eq = conn.execute("SELECT id FROM equipment_profiles ORDER BY is_default DESC LIMIT 1").fetchone()
             eq_id = eq["id"] if eq else None
 
         spec_dict = json.loads(lib["recipe_spec_json"])
+
+        # Apply user-confirmed Antigravity inventory mappings
+        if req.mappings:
+            inv_ids = {m.inventory_item_id for m in req.mappings if m.inventory_item_id}
+            inv_map: dict[str, sqlite3.Row] = {}
+            if inv_ids:
+                placeholders = ",".join("?" for _ in inv_ids)
+                for r in conn.execute(f"SELECT * FROM inventory_items WHERE id IN ({placeholders})", list(inv_ids)).fetchall():
+                    inv_map[r["id"]] = r
+
+            for m in req.mappings:
+                if not m.inventory_item_id or m.inventory_item_id not in inv_map:
+                    continue
+                inv = inv_map[m.inventory_item_id]
+                if m.category == "fermentable" and m.index < len(spec_dict.get("fermentables", [])):
+                    item = spec_dict["fermentables"][m.index]
+                    item["inventory_item_id"] = inv["id"]
+                    item["name"] = inv["name"]
+                    if inv["color_lovibond"] is not None:
+                        item["color_lovibond"] = float(inv["color_lovibond"])
+                    if inv["potential_sg"] is not None:
+                        item["potential_sg"] = float(inv["potential_sg"])
+                    if inv["fermentable_type"]:
+                        item["type"] = inv["fermentable_type"]
+                elif m.category == "hop" and m.index < len(spec_dict.get("hops", [])):
+                    item = spec_dict["hops"][m.index]
+                    item["inventory_item_id"] = inv["id"]
+                    item["name"] = inv["name"]
+                    if inv["alpha_acid_pct"] is not None:
+                        item["alpha_acid_pct"] = float(inv["alpha_acid_pct"])
+                    if inv["hop_form"]:
+                        item["form"] = inv["hop_form"]
+                elif m.category == "yeast" and m.index < len(spec_dict.get("yeasts", [])):
+                    item = spec_dict["yeasts"][m.index]
+                    item["inventory_item_id"] = inv["id"]
+                    item["name"] = inv["name"]
+                    if inv["yeast_lab"]:
+                        item["lab"] = inv["yeast_lab"]
+                    if inv["yeast_code"]:
+                        item["code"] = inv["yeast_code"]
+                    if inv["yeast_form"]:
+                        item["form"] = inv["yeast_form"]
+                    if inv["attenuation_pct"] is not None:
+                        item["attenuation_pct"] = float(inv["attenuation_pct"])
+                    if inv["ferm_temp_min_c"] is not None:
+                        item["min_temp_c"] = float(inv["ferm_temp_min_c"])
+                    if inv["ferm_temp_max_c"] is not None:
+                        item["max_temp_c"] = float(inv["ferm_temp_max_c"])
+                elif m.category == "misc" and m.index < len(spec_dict.get("miscs", [])):
+                    item = spec_dict["miscs"][m.index]
+                    item["inventory_item_id"] = inv["id"]
+                    item["name"] = inv["name"]
+
         summary = calculate_recipe_summary(
             spec_dict,
             batch_size_ml=float(lib["batch_size_ml"]),
@@ -322,7 +420,7 @@ def promote_library_to_recipes(library_id: str, equipment_profile_id: str | None
                 lib["style_name"], lib["recipe_type"], lib["batch_size_ml"],
                 lib["boil_time_min"], lib["efficiency_pct"],
                 summary.og, summary.fg, summary.abv_pct, summary.ibu, summary.color_srm,
-                lib["recipe_spec_json"], lib["tags_json"], lib["notes"], now, now,
+                json.dumps(spec_dict), lib["tags_json"], lib["notes"], now, now,
             ),
         )
         row = conn.execute("SELECT * FROM recipes WHERE id = ?", (rid,)).fetchone()

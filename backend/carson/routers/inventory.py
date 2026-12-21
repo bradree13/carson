@@ -4,21 +4,22 @@ import json
 import sqlite3
 from typing import Any
 
-from fastapi import APIRouter, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, HTTPException, Query
 
 from carson.db import get_db, new_id, utc_now
 from carson.engine.units import normalize_ingredient_name
-from carson.importers.brewfather import (
-    fetch_brewfather_inventory_api,
-    parse_brewfather_inventory_item,
+from carson.importers.suppliers import (
+    fetch_supplier_product,
+    validate_allowed_vendor_url,
 )
-from carson.importers.suppliers import canonicalize_product_url, fetch_supplier_product
+from carson.importers.vendor_search import VendorSearchHit, search_preferred_vendors
 from carson.schemas import (
-    BrewfatherSyncRequest,
     InventoryAdjustIn,
+    InventoryFromUrlIn,
     InventoryItemIn,
     InventoryItemOut,
     InventoryTransactionOut,
+    InventoryUserPatchIn,
     ProductVariant,
     SupplierFetchRequest,
     SupplierProductPreview,
@@ -57,9 +58,15 @@ def _row_to_inventory_out(row: sqlite3.Row, reserved_map: dict[str, float]) -> I
     )
 
 
-def _resolve_location_and_vendor(conn: sqlite3.Connection, payload: InventoryItemIn) -> tuple[str | None, str, str | None, str]:
-    loc_id = payload.location_id
-    loc_text = payload.location_text.strip()
+def _resolve_location_and_vendor(
+    conn: sqlite3.Connection,
+    location_id: str | None,
+    location_text: str,
+    vendor_id: str | None,
+    supplier_name: str,
+) -> tuple[str | None, str, str | None, str]:
+    loc_id = location_id
+    loc_text = location_text.strip()
     if loc_id and not loc_text:
         r = conn.execute("SELECT name FROM storage_locations WHERE id = ?", (loc_id,)).fetchone()
         if r:
@@ -69,18 +76,131 @@ def _resolve_location_and_vendor(conn: sqlite3.Connection, payload: InventoryIte
         if r:
             loc_id = r["id"]
 
-    vendor_id = payload.vendor_id
-    supplier_name = payload.supplier_name.strip()
-    if vendor_id and not supplier_name:
-        r = conn.execute("SELECT name FROM vendors WHERE id = ?", (vendor_id,)).fetchone()
+    v_id = vendor_id
+    s_name = supplier_name.strip()
+    if v_id and not s_name:
+        r = conn.execute("SELECT name FROM vendors WHERE id = ?", (v_id,)).fetchone()
         if r:
-            supplier_name = r["name"]
-    elif supplier_name and not vendor_id:
-        r = conn.execute("SELECT id FROM vendors WHERE LOWER(name) = LOWER(?)", (supplier_name,)).fetchone()
+            s_name = r["name"]
+    elif s_name and not v_id:
+        r = conn.execute("SELECT id FROM vendors WHERE LOWER(name) = LOWER(?)", (s_name,)).fetchone()
         if r:
-            vendor_id = r["id"]
+            v_id = r["id"]
 
-    return loc_id, loc_text, vendor_id, supplier_name
+    return loc_id, loc_text, v_id, s_name
+
+
+def _insert_inventory_record(conn: sqlite3.Connection, payload: InventoryItemIn, canonical_url: str) -> str:
+    iid = new_id()
+    now = utc_now()
+    norm = normalize_ingredient_name(payload.name)
+    loc_id, loc_text, vendor_id, supplier_name = _resolve_location_and_vendor(
+        conn, payload.location_id, payload.location_text, payload.vendor_id, payload.supplier_name
+    )
+
+    conn.execute(
+        """
+        INSERT INTO inventory_items (
+            id, name, normalized_name, category, quantity, unit_kind, preferred_display_unit,
+            reorder_threshold, manufacturer_brand, color_lovibond, location_id, location_text,
+            vendor_id, supplier_name, supplier_url, supplier_sku, unit_price_usd,
+            pack_variants_json, datasheet_url, flavor_notes,
+            fermentable_type, milled_state, potential_sg, yield_pct, diastatic_power_lintner,
+            max_usage_pct, maltster,
+            alpha_acid_pct, alpha_acid_min_pct, alpha_acid_max_pct, beta_acid_min_pct,
+            beta_acid_max_pct, alpha_beta_ratio, cohumulone_pct_range, total_oils_ml_100g,
+            similar_varieties_json, hop_form, crop_year,
+            yeast_form, yeast_lab, yeast_code, pack_weight_g, attenuation_pct,
+            attenuation_min_pct, attenuation_max_pct, sedimentation,
+            alcohol_tolerance_min_abv, alcohol_tolerance_max_abv,
+            ferm_temp_min_c, ferm_temp_max_c, rehydration_notes,
+            misc_type, misc_use, best_before_date, brewfather_id, notes, created_at, updated_at
+        ) VALUES (
+            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+            ?, ?, ?, ?, ?, ?, ?,
+            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+            ?, ?, ?, ?, ?, ?, ?
+        )
+        """,
+        (
+            iid, payload.name.strip(), norm, payload.category, payload.quantity, payload.unit_kind,
+            payload.preferred_display_unit, payload.reorder_threshold, payload.manufacturer_brand,
+            payload.color_lovibond, loc_id, loc_text, vendor_id, supplier_name, canonical_url,
+            payload.supplier_sku, payload.unit_price_usd,
+            json.dumps([v.model_dump() for v in payload.pack_variants]),
+            payload.datasheet_url, payload.flavor_notes,
+            payload.fermentable_type, payload.milled_state, payload.potential_sg, payload.yield_pct,
+            payload.diastatic_power_lintner, payload.max_usage_pct, payload.maltster,
+            payload.alpha_acid_pct, payload.alpha_acid_min_pct, payload.alpha_acid_max_pct,
+            payload.beta_acid_min_pct, payload.beta_acid_max_pct, payload.alpha_beta_ratio,
+            payload.cohumulone_pct_range, payload.total_oils_ml_100g,
+            json.dumps(payload.similar_varieties), payload.hop_form, payload.crop_year,
+            payload.yeast_form, payload.yeast_lab, payload.yeast_code, payload.pack_weight_g,
+            payload.attenuation_pct, payload.attenuation_min_pct, payload.attenuation_max_pct,
+            payload.sedimentation, payload.alcohol_tolerance_min_abv, payload.alcohol_tolerance_max_abv,
+            payload.ferm_temp_min_c, payload.ferm_temp_max_c, payload.rehydration_notes,
+            payload.misc_type, payload.misc_use, payload.best_before_date, payload.brewfather_id,
+            payload.notes, now, now,
+        ),
+    )
+    if payload.quantity > 0:
+        conn.execute(
+            """
+            INSERT INTO inventory_transactions (
+                id, inventory_item_id, transaction_type, delta_quantity, balance_after, notes, created_at
+            ) VALUES (?, ?, 'initial_import', ?, ?, 'Initial stock entry', ?)
+            """,
+            (new_id(), iid, payload.quantity, payload.quantity, now),
+        )
+    return iid
+
+
+def _preview_to_inventory_in(preview: SupplierProductPreview, quantity: float, location_text: str) -> InventoryItemIn:
+    return InventoryItemIn(
+        name=preview.name,
+        category=preview.category,
+        quantity=quantity,
+        unit_kind=preview.unit_kind,
+        manufacturer_brand=preview.manufacturer_brand,
+        color_lovibond=preview.color_lovibond,
+        location_text=location_text.strip(),
+        vendor_id=preview.vendor_id,
+        supplier_name=preview.supplier_name,
+        supplier_url=preview.canonical_url,
+        supplier_sku=preview.supplier_sku,
+        unit_price_usd=preview.unit_price_usd,
+        pack_variants=preview.pack_variants,
+        datasheet_url=preview.datasheet_url,
+        flavor_notes=preview.flavor_notes,
+        fermentable_type=preview.fermentable_type,
+        milled_state=preview.milled_state,
+        potential_sg=preview.potential_sg,
+        maltster=preview.maltster,
+        alpha_acid_pct=preview.alpha_acid_pct,
+        alpha_acid_min_pct=preview.alpha_acid_min_pct,
+        alpha_acid_max_pct=preview.alpha_acid_max_pct,
+        beta_acid_min_pct=preview.beta_acid_min_pct,
+        beta_acid_max_pct=preview.beta_acid_max_pct,
+        alpha_beta_ratio=preview.alpha_beta_ratio,
+        cohumulone_pct_range=preview.cohumulone_pct_range,
+        total_oils_ml_100g=preview.total_oils_ml_100g,
+        similar_varieties=preview.similar_varieties,
+        hop_form=preview.hop_form,
+        yeast_form=preview.yeast_form,
+        yeast_lab=preview.yeast_lab,
+        yeast_code=preview.yeast_code,
+        pack_weight_g=preview.pack_weight_g,
+        attenuation_pct=preview.attenuation_pct,
+        attenuation_min_pct=preview.attenuation_min_pct,
+        attenuation_max_pct=preview.attenuation_max_pct,
+        sedimentation=preview.sedimentation,
+        alcohol_tolerance_min_abv=preview.alcohol_tolerance_min_abv,
+        alcohol_tolerance_max_abv=preview.alcohol_tolerance_max_abv,
+        ferm_temp_min_c=preview.ferm_temp_min_c,
+        ferm_temp_max_c=preview.ferm_temp_max_c,
+        rehydration_notes=preview.rehydration_notes,
+    )
 
 
 @router.get("", response_model=list[InventoryItemOut])
@@ -116,14 +236,24 @@ def list_inventory(
     return [_row_to_inventory_out(r, reserved_map) for r in rows]
 
 
+@router.get("/vendor-search", response_model=list[VendorSearchHit])
+async def vendor_search(
+    q: str = Query(min_length=2),
+    category: str | None = Query(default=None),
+) -> list[VendorSearchHit]:
+    """Live product search across MoreBeer, Williams Brewing, and Great Fermentations."""
+    return await search_preferred_vendors(q, category=category, limit_per_vendor=3)
+
+
 @router.post("/fetch-supplier-url", response_model=SupplierProductPreview)
 async def fetch_supplier_url_preview(req: SupplierFetchRequest) -> SupplierProductPreview:
     try:
-        preview = await fetch_supplier_product(req.url)
+        preview = await fetch_supplier_product(req.url, enforce_allowed_vendors=True)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not fetch supplier URL: {exc}") from exc
 
-    # Match vendor_id from seeded Preferred Vendors if available
     with get_db() as conn:
         row = conn.execute(
             "SELECT id FROM vendors WHERE LOWER(name) = LOWER(?)",
@@ -132,6 +262,41 @@ async def fetch_supplier_url_preview(req: SupplierFetchRequest) -> SupplierProdu
         if row:
             preview.vendor_id = row["id"]
     return preview
+
+
+@router.post("/from-url", response_model=InventoryItemOut, status_code=201)
+async def create_inventory_from_url(req: InventoryFromUrlIn) -> InventoryItemOut:
+    """
+    Create an inventory item directly from a MoreBeer, Williams Brewing, or Great Fermentations URL.
+    Ingredient name and characteristics come strictly from the vendor website; quantity defaults to 0
+    and storage location defaults to blank (both optional and user-editable).
+    """
+    try:
+        canonical_url = validate_allowed_vendor_url(req.url)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    # Idempotent check: if this canonical product URL is already in inventory, return it
+    with get_db() as conn:
+        existing = conn.execute(
+            "SELECT * FROM inventory_items WHERE supplier_url = ?",
+            (canonical_url,),
+        ).fetchone()
+        if existing:
+            reserved_map = _get_reserved_map(conn)
+            return _row_to_inventory_out(existing, reserved_map)
+
+    try:
+        preview = await fetch_supplier_product(canonical_url, enforce_allowed_vendors=True)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Failed to scrape vendor product page: {exc}") from exc
+
+    payload = _preview_to_inventory_in(preview, quantity=req.quantity, location_text=req.location_text)
+    with get_db() as conn:
+        iid = _insert_inventory_record(conn, payload, canonical_url)
+        row = conn.execute("SELECT * FROM inventory_items WHERE id = ?", (iid,)).fetchone()
+        reserved_map = _get_reserved_map(conn)
+    return _row_to_inventory_out(row, reserved_map)
 
 
 @router.get("/{item_id}", response_model=InventoryItemOut)
@@ -146,137 +311,118 @@ def get_inventory_item(item_id: str) -> InventoryItemOut:
 
 @router.post("", response_model=InventoryItemOut, status_code=201)
 def create_inventory_item(payload: InventoryItemIn) -> InventoryItemOut:
-    iid = new_id()
-    now = utc_now()
-    canonical_url = canonicalize_product_url(payload.supplier_url) if payload.supplier_url.strip() else ""
-    norm = normalize_ingredient_name(payload.name)
+    """Create an inventory item (enforces MoreBeer, Williams Brewing, or Great Fermentations URL)."""
+    try:
+        canonical_url = validate_allowed_vendor_url(payload.supplier_url)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     with get_db() as conn:
-        loc_id, loc_text, vendor_id, supplier_name = _resolve_location_and_vendor(conn, payload)
-        conn.execute(
-            """
-            INSERT INTO inventory_items (
-                id, name, normalized_name, category, quantity, unit_kind, preferred_display_unit,
-                reorder_threshold, manufacturer_brand, color_lovibond, location_id, location_text,
-                vendor_id, supplier_name, supplier_url, supplier_sku, unit_price_usd,
-                pack_variants_json, datasheet_url, flavor_notes,
-                fermentable_type, milled_state, potential_sg, yield_pct, diastatic_power_lintner,
-                max_usage_pct, maltster,
-                alpha_acid_pct, alpha_acid_min_pct, alpha_acid_max_pct, beta_acid_min_pct,
-                beta_acid_max_pct, alpha_beta_ratio, cohumulone_pct_range, total_oils_ml_100g,
-                similar_varieties_json, hop_form, crop_year,
-                yeast_form, yeast_lab, yeast_code, pack_weight_g, attenuation_pct,
-                attenuation_min_pct, attenuation_max_pct, sedimentation,
-                alcohol_tolerance_min_abv, alcohol_tolerance_max_abv,
-                ferm_temp_min_c, ferm_temp_max_c, rehydration_notes,
-                misc_type, misc_use, best_before_date, brewfather_id, notes, created_at, updated_at
-            ) VALUES (
-                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                ?, ?, ?, ?, ?, ?, ?,
-                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                ?, ?, ?, ?, ?, ?, ?
-            )
-            """,
-            (
-                iid, payload.name.strip(), norm, payload.category, payload.quantity, payload.unit_kind,
-                payload.preferred_display_unit, payload.reorder_threshold, payload.manufacturer_brand,
-                payload.color_lovibond, loc_id, loc_text, vendor_id, supplier_name, canonical_url,
-                payload.supplier_sku, payload.unit_price_usd,
-                json.dumps([v.model_dump() for v in payload.pack_variants]),
-                payload.datasheet_url, payload.flavor_notes,
-                payload.fermentable_type, payload.milled_state, payload.potential_sg, payload.yield_pct,
-                payload.diastatic_power_lintner, payload.max_usage_pct, payload.maltster,
-                payload.alpha_acid_pct, payload.alpha_acid_min_pct, payload.alpha_acid_max_pct,
-                payload.beta_acid_min_pct, payload.beta_acid_max_pct, payload.alpha_beta_ratio,
-                payload.cohumulone_pct_range, payload.total_oils_ml_100g,
-                json.dumps(payload.similar_varieties), payload.hop_form, payload.crop_year,
-                payload.yeast_form, payload.yeast_lab, payload.yeast_code, payload.pack_weight_g,
-                payload.attenuation_pct, payload.attenuation_min_pct, payload.attenuation_max_pct,
-                payload.sedimentation, payload.alcohol_tolerance_min_abv, payload.alcohol_tolerance_max_abv,
-                payload.ferm_temp_min_c, payload.ferm_temp_max_c, payload.rehydration_notes,
-                payload.misc_type, payload.misc_use, payload.best_before_date, payload.brewfather_id,
-                payload.notes, now, now,
-            ),
-        )
-        if payload.quantity > 0:
-            conn.execute(
-                """
-                INSERT INTO inventory_transactions (
-                    id, inventory_item_id, transaction_type, delta_quantity, balance_after, notes, created_at
-                ) VALUES (?, ?, 'initial_import', ?, ?, 'Initial stock entry', ?)
-                """,
-                (new_id(), iid, payload.quantity, payload.quantity, now),
-            )
+        iid = _insert_inventory_record(conn, payload, canonical_url)
         row = conn.execute("SELECT * FROM inventory_items WHERE id = ?", (iid,)).fetchone()
         reserved_map = _get_reserved_map(conn)
     return _row_to_inventory_out(row, reserved_map)
 
 
-@router.put("/{item_id}", response_model=InventoryItemOut)
-def update_inventory_item(item_id: str, payload: InventoryItemIn) -> InventoryItemOut:
+@router.patch("/{item_id}", response_model=InventoryItemOut)
+def patch_inventory_user_fields(item_id: str, payload: InventoryUserPatchIn) -> InventoryItemOut:
+    """
+    Update ONLY user-editable fields (Quantity on Hand, freeform Storage Location, reorder threshold,
+    best-before date, notes). Website-sourced ingredient name & characteristics remain authoritative.
+    """
     now = utc_now()
-    canonical_url = canonicalize_product_url(payload.supplier_url) if payload.supplier_url.strip() else ""
-    norm = normalize_ingredient_name(payload.name)
-
     with get_db() as conn:
-        existing = conn.execute("SELECT quantity FROM inventory_items WHERE id = ?", (item_id,)).fetchone()
+        existing = conn.execute("SELECT * FROM inventory_items WHERE id = ?", (item_id,)).fetchone()
         if not existing:
             raise HTTPException(status_code=404, detail="Inventory item not found")
 
-        loc_id, loc_text, vendor_id, supplier_name = _resolve_location_and_vendor(conn, payload)
         old_qty = float(existing["quantity"])
-        delta = round(payload.quantity - old_qty, 4)
+        new_qty = old_qty if payload.quantity is None else round(payload.quantity, 4)
+        delta = round(new_qty - old_qty, 4)
+
+        loc_text = existing["location_text"] if payload.location_text is None else payload.location_text.strip()
+        loc_id = None
+        if loc_text:
+            r_loc = conn.execute("SELECT id FROM storage_locations WHERE LOWER(name) = LOWER(?)", (loc_text,)).fetchone()
+            loc_id = r_loc["id"] if r_loc else None
+
+        reorder = existing["reorder_threshold"] if payload.reorder_threshold is None else payload.reorder_threshold
+        best_before = existing["best_before_date"] if payload.best_before_date is None else payload.best_before_date
+        notes = existing["notes"] if payload.notes is None else payload.notes
 
         conn.execute(
             """
             UPDATE inventory_items SET
-                name=?, normalized_name=?, category=?, quantity=?, unit_kind=?, preferred_display_unit=?,
-                reorder_threshold=?, manufacturer_brand=?, color_lovibond=?, location_id=?, location_text=?,
-                vendor_id=?, supplier_name=?, supplier_url=?, supplier_sku=?, unit_price_usd=?,
-                pack_variants_json=?, datasheet_url=?, flavor_notes=?,
-                fermentable_type=?, milled_state=?, potential_sg=?, yield_pct=?, diastatic_power_lintner=?,
-                max_usage_pct=?, maltster=?,
-                alpha_acid_pct=?, alpha_acid_min_pct=?, alpha_acid_max_pct=?, beta_acid_min_pct=?,
-                beta_acid_max_pct=?, alpha_beta_ratio=?, cohumulone_pct_range=?, total_oils_ml_100g=?,
-                similar_varieties_json=?, hop_form=?, crop_year=?,
-                yeast_form=?, yeast_lab=?, yeast_code=?, pack_weight_g=?, attenuation_pct=?,
-                attenuation_min_pct=?, attenuation_max_pct=?, sedimentation=?,
-                alcohol_tolerance_min_abv=?, alcohol_tolerance_max_abv=?,
-                ferm_temp_min_c=?, ferm_temp_max_c=?, rehydration_notes=?,
-                misc_type=?, misc_use=?, best_before_date=?, notes=?, updated_at=?
+                quantity=?, location_id=?, location_text=?, reorder_threshold=?,
+                best_before_date=?, notes=?, updated_at=?
             WHERE id=?
             """,
-            (
-                payload.name.strip(), norm, payload.category, payload.quantity, payload.unit_kind,
-                payload.preferred_display_unit, payload.reorder_threshold, payload.manufacturer_brand,
-                payload.color_lovibond, loc_id, loc_text, vendor_id, supplier_name, canonical_url,
-                payload.supplier_sku, payload.unit_price_usd,
-                json.dumps([v.model_dump() for v in payload.pack_variants]),
-                payload.datasheet_url, payload.flavor_notes,
-                payload.fermentable_type, payload.milled_state, payload.potential_sg, payload.yield_pct,
-                payload.diastatic_power_lintner, payload.max_usage_pct, payload.maltster,
-                payload.alpha_acid_pct, payload.alpha_acid_min_pct, payload.alpha_acid_max_pct,
-                payload.beta_acid_min_pct, payload.beta_acid_max_pct, payload.alpha_beta_ratio,
-                payload.cohumulone_pct_range, payload.total_oils_ml_100g,
-                json.dumps(payload.similar_varieties), payload.hop_form, payload.crop_year,
-                payload.yeast_form, payload.yeast_lab, payload.yeast_code, payload.pack_weight_g,
-                payload.attenuation_pct, payload.attenuation_min_pct, payload.attenuation_max_pct,
-                payload.sedimentation, payload.alcohol_tolerance_min_abv, payload.alcohol_tolerance_max_abv,
-                payload.ferm_temp_min_c, payload.ferm_temp_max_c, payload.rehydration_notes,
-                payload.misc_type, payload.misc_use, payload.best_before_date, payload.notes, now, item_id,
-            ),
+            (new_qty, loc_id, loc_text, reorder, best_before, notes, now, item_id),
         )
-
         if abs(delta) > 1e-6:
             conn.execute(
                 """
                 INSERT INTO inventory_transactions (
                     id, inventory_item_id, transaction_type, delta_quantity, balance_after, notes, created_at
-                ) VALUES (?, ?, 'manual_adjust', ?, ?, 'Edited item stock', ?)
+                ) VALUES (?, ?, 'manual_adjust', ?, ?, 'Updated quantity on hand', ?)
                 """,
-                (new_id(), item_id, delta, payload.quantity, now),
+                (new_id(), item_id, delta, new_qty, now),
             )
+        row = conn.execute("SELECT * FROM inventory_items WHERE id = ?", (item_id,)).fetchone()
+        reserved_map = _get_reserved_map(conn)
+    return _row_to_inventory_out(row, reserved_map)
+
+
+@router.post("/{item_id}/refresh", response_model=InventoryItemOut)
+async def refresh_inventory_from_vendor(item_id: str) -> InventoryItemOut:
+    """Re-scrape the vendor product URL to refresh name & characteristics without touching quantity or location."""
+    now = utc_now()
+    with get_db() as conn:
+        existing = conn.execute("SELECT supplier_url FROM inventory_items WHERE id = ?", (item_id,)).fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Inventory item not found")
+        supplier_url = existing["supplier_url"]
+
+    try:
+        preview = await fetch_supplier_product(supplier_url, enforce_allowed_vendors=True)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not refresh vendor page: {exc}") from exc
+
+    norm = normalize_ingredient_name(preview.name)
+    with get_db() as conn:
+        conn.execute(
+            """
+            UPDATE inventory_items SET
+                name=?, normalized_name=?, category=?, unit_kind=?,
+                manufacturer_brand=?, color_lovibond=?, supplier_name=?, supplier_url=?,
+                supplier_sku=?, unit_price_usd=?, pack_variants_json=?, datasheet_url=?, flavor_notes=?,
+                fermentable_type=?, milled_state=?, potential_sg=?, maltster=?,
+                alpha_acid_pct=?, alpha_acid_min_pct=?, alpha_acid_max_pct=?,
+                beta_acid_min_pct=?, beta_acid_max_pct=?, alpha_beta_ratio=?,
+                cohumulone_pct_range=?, total_oils_ml_100g=?, similar_varieties_json=?, hop_form=?,
+                yeast_form=?, yeast_lab=?, yeast_code=?, pack_weight_g=?,
+                attenuation_pct=?, attenuation_min_pct=?, attenuation_max_pct=?, sedimentation=?,
+                alcohol_tolerance_min_abv=?, alcohol_tolerance_max_abv=?,
+                ferm_temp_min_c=?, ferm_temp_max_c=?, rehydration_notes=?, updated_at=?
+            WHERE id=?
+            """,
+            (
+                preview.name, norm, preview.category, preview.unit_kind,
+                preview.manufacturer_brand, preview.color_lovibond, preview.supplier_name, preview.canonical_url,
+                preview.supplier_sku, preview.unit_price_usd,
+                json.dumps([v.model_dump() for v in preview.pack_variants]),
+                preview.datasheet_url, preview.flavor_notes,
+                preview.fermentable_type, preview.milled_state, preview.potential_sg, preview.maltster,
+                preview.alpha_acid_pct, preview.alpha_acid_min_pct, preview.alpha_acid_max_pct,
+                preview.beta_acid_min_pct, preview.beta_acid_max_pct, preview.alpha_beta_ratio,
+                preview.cohumulone_pct_range, preview.total_oils_ml_100g,
+                json.dumps(preview.similar_varieties), preview.hop_form,
+                preview.yeast_form, preview.yeast_lab, preview.yeast_code, preview.pack_weight_g,
+                preview.attenuation_pct, preview.attenuation_min_pct, preview.attenuation_max_pct,
+                preview.sedimentation, preview.alcohol_tolerance_min_abv, preview.alcohol_tolerance_max_abv,
+                preview.ferm_temp_min_c, preview.ferm_temp_max_c, preview.rehydration_notes, now, item_id,
+            ),
+        )
         row = conn.execute("SELECT * FROM inventory_items WHERE id = ?", (item_id,)).fetchone()
         reserved_map = _get_reserved_map(conn)
     return _row_to_inventory_out(row, reserved_map)
@@ -326,130 +472,3 @@ def delete_inventory_item(item_id: str) -> None:
         cur = conn.execute("DELETE FROM inventory_items WHERE id = ?", (item_id,))
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="Inventory item not found")
-
-
-def _upsert_imported_inventory(items: list[InventoryItemIn]) -> dict[str, int]:
-    created = 0
-    updated = 0
-    now = utc_now()
-    with get_db() as conn:
-        for item in items:
-            norm = normalize_ingredient_name(item.name)
-            existing = None
-            if item.brewfather_id:
-                existing = conn.execute(
-                    "SELECT id, quantity FROM inventory_items WHERE brewfather_id = ?",
-                    (item.brewfather_id,),
-                ).fetchone()
-            if not existing:
-                existing = conn.execute(
-                    "SELECT id, quantity FROM inventory_items WHERE normalized_name = ? AND category = ?",
-                    (norm, item.category),
-                ).fetchone()
-
-            if existing:
-                eid = existing["id"]
-                delta = round(item.quantity - float(existing["quantity"]), 4)
-                conn.execute(
-                    """
-                    UPDATE inventory_items SET
-                        quantity = ?,
-                        color_lovibond = COALESCE(?, color_lovibond),
-                        alpha_acid_pct = COALESCE(?, alpha_acid_pct),
-                        attenuation_pct = COALESCE(?, attenuation_pct),
-                        brewfather_id = COALESCE(?, brewfather_id),
-                        updated_at = ?
-                    WHERE id = ?
-                    """,
-                    (item.quantity, item.color_lovibond, item.alpha_acid_pct, item.attenuation_pct, item.brewfather_id, now, eid),
-                )
-                if abs(delta) > 1e-6:
-                    conn.execute(
-                        """
-                        INSERT INTO inventory_transactions (
-                            id, inventory_item_id, transaction_type, delta_quantity, balance_after, notes, created_at
-                        ) VALUES (?, ?, 'initial_import', ?, ?, 'Brewfather inventory sync', ?)
-                        """,
-                        (new_id(), eid, delta, item.quantity, now),
-                    )
-                updated += 1
-            else:
-                iid = new_id()
-                conn.execute(
-                    """
-                    INSERT INTO inventory_items (
-                        id, name, normalized_name, category, quantity, unit_kind,
-                        manufacturer_brand, color_lovibond, fermentable_type, potential_sg,
-                        yield_pct, maltster, alpha_acid_pct, hop_form, crop_year,
-                        yeast_form, yeast_lab, yeast_code, attenuation_pct,
-                        ferm_temp_min_c, ferm_temp_max_c, misc_type, misc_use,
-                        best_before_date, brewfather_id, notes, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        iid, item.name, norm, item.category, item.quantity, item.unit_kind,
-                        item.manufacturer_brand, item.color_lovibond, item.fermentable_type,
-                        item.potential_sg, item.yield_pct, item.maltster, item.alpha_acid_pct,
-                        item.hop_form, item.crop_year, item.yeast_form, item.yeast_lab,
-                        item.yeast_code, item.attenuation_pct, item.ferm_temp_min_c,
-                        item.ferm_temp_max_c, item.misc_type, item.misc_use,
-                        item.best_before_date, item.brewfather_id, item.notes, now, now,
-                    ),
-                )
-                if item.quantity > 0:
-                    conn.execute(
-                        """
-                        INSERT INTO inventory_transactions (
-                            id, inventory_item_id, transaction_type, delta_quantity, balance_after, notes, created_at
-                        ) VALUES (?, ?, 'initial_import', ?, ?, 'Brewfather inventory import', ?)
-                        """,
-                        (new_id(), iid, item.quantity, item.quantity, now),
-                    )
-                created += 1
-    return {"created": created, "updated": updated, "total": len(items)}
-
-
-@router.post("/import/brewfather-api")
-async def import_inventory_from_brewfather_api(req: BrewfatherSyncRequest) -> dict[str, int]:
-    user_id = req.user_id
-    api_key = req.api_key
-    if not (user_id and api_key):
-        with get_db() as conn:
-            row = conn.execute("SELECT value_json FROM app_settings WHERE key = 'brewfather'").fetchone()
-            if row:
-                cfg = json.loads(row["value_json"])
-                user_id = user_id or cfg.get("user_id")
-                api_key = api_key or cfg.get("api_key")
-    if not (user_id and api_key):
-        raise HTTPException(status_code=400, detail="Brewfather User ID and API Key are required (configure in Settings or pass in request).")
-
-    try:
-        items = await fetch_brewfather_inventory_api(user_id, api_key)
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Brewfather API error: {exc}") from exc
-    return _upsert_imported_inventory(items)
-
-
-@router.post("/import/file")
-async def import_inventory_from_file(file: UploadFile = File(...)) -> dict[str, int]:
-    raw = await file.read()
-    try:
-        data = json.loads(raw.decode("utf-8"))
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Invalid JSON file: {exc}") from exc
-
-    parsed: list[InventoryItemIn] = []
-    if isinstance(data, dict):
-        for key, cat in [
-            ("fermentables", "fermentable"),
-            ("hops", "hop"),
-            ("yeasts", "yeast"),
-            ("miscs", "misc"),
-        ]:
-            for row in data.get(key) or []:
-                parsed.append(parse_brewfather_inventory_item(cat, row))
-    elif isinstance(data, list):
-        for row in data:
-            cat = str(row.get("category") or "fermentable")
-            parsed.append(parse_brewfather_inventory_item(cat, row))
-    return _upsert_imported_inventory(parsed)

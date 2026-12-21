@@ -14,6 +14,12 @@ from carson.schemas import ProductVariant, SupplierProductPreview
 
 USER_AGENT = "CarsonBreweryManager/0.1 (+https://github.com/bradree13/carson)"
 
+ALLOWED_VENDOR_DOMAINS: tuple[tuple[str, str], ...] = (
+    ("morebeer.com", "MoreBeer"),
+    ("williamsbrewing.com", "Williams Brewing"),
+    ("greatfermentations.com", "Great Fermentations"),
+)
+
 
 def canonicalize_product_url(url: str) -> str:
     """Strip storefront tracking/search query parameters like ?_pos=1&_psq=..."""
@@ -26,13 +32,26 @@ def canonicalize_product_url(url: str) -> str:
 
 def detect_supplier_name(url: str) -> str:
     host = urlparse(url).netloc.lower()
-    if "morebeer.com" in host:
-        return "MoreBeer"
-    if "williamsbrewing.com" in host:
-        return "Williams Brewing"
-    if "greatfermentations.com" in host:
-        return "Great Fermentations"
+    for domain, label in ALLOWED_VENDOR_DOMAINS:
+        if host == domain or host.endswith(f".{domain}"):
+            return label
     return host.replace("www.", "") or "Custom Vendor"
+
+
+def is_allowed_vendor_url(url: str) -> bool:
+    host = urlparse(url.strip()).netloc.lower()
+    return any(host == domain or host.endswith(f".{domain}") for domain, _ in ALLOWED_VENDOR_DOMAINS)
+
+
+def validate_allowed_vendor_url(url: str) -> str:
+    """Ensure the URL belongs to MoreBeer, Williams Brewing, or Great Fermentations."""
+    canonical = canonicalize_product_url(url)
+    if not canonical or not is_allowed_vendor_url(canonical):
+        raise ValueError(
+            "Inventory items must use a product URL from MoreBeer (morebeer.com), "
+            "Williams Brewing (williamsbrewing.com), or Great Fermentations (greatfermentations.com)."
+        )
+    return canonical
 
 
 def _parse_variant_weight_g(title: str) -> float | None:
@@ -255,7 +274,6 @@ def parse_generic_product_html(canonical_url: str, html: str) -> SupplierProduct
     description = ""
     warnings: list[str] = []
 
-    # Try Schema.org JSON-LD Product first (works on Odoo / Great Fermentations, Shopify, etc.)
     for script in soup.find_all("script", type="application/ld+json"):
         try:
             payload = json.loads(script.string or "")
@@ -292,7 +310,6 @@ def parse_generic_product_html(canonical_url: str, html: str) -> SupplierProduct
     category, unit_kind = _classify_category(title, "", spec_source)
     specs = _extract_common_specs_from_text(spec_source, title, category, brand)
 
-    # Look for technical datasheet PDFs
     datasheet_url = ""
     for a in soup.find_all("a", href=True):
         href = str(a["href"])
@@ -301,7 +318,7 @@ def parse_generic_product_html(canonical_url: str, html: str) -> SupplierProduct
             break
 
     if not description:
-        warnings.append("Limited structured metadata found; please verify extracted fields before saving.")
+        warnings.append("Limited structured metadata found; verify extracted specs from the vendor page.")
 
     return SupplierProductPreview(
         canonical_url=canonical_url,
@@ -318,8 +335,8 @@ def parse_generic_product_html(canonical_url: str, html: str) -> SupplierProduct
     )
 
 
-async def fetch_supplier_product(url: str) -> SupplierProductPreview:
-    canonical_url = canonicalize_product_url(url)
+async def fetch_supplier_product(url: str, enforce_allowed_vendors: bool = True) -> SupplierProductPreview:
+    canonical_url = validate_allowed_vendor_url(url) if enforce_allowed_vendors else canonicalize_product_url(url)
     host = urlparse(canonical_url).netloc.lower()
 
     async with httpx.AsyncClient(

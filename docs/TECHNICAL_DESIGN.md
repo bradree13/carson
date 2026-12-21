@@ -2,7 +2,7 @@
 
 **Project:** Carson (Big Trees Brewing Management System)  
 **Repository:** `skullcreak/carson`  
-**Version:** 1.1  
+**Version:** 1.2  
 **Date:** December 20, 2026  
 **Related Document:** [PRD.md](./PRD.md)
 
@@ -822,7 +822,7 @@ Carson seeds the user's **Preferred Vendor Registry** in ranked priority order:
 | Priority | Vendor | Platform | Search URL Template |
 |---|---|---|---|
 | **1** | **MoreBeer** (`https://morebeer.com`) | Shopify | `https://morebeer.com/search?q={query}` |
-| **2** | **Williams Brewing** (`https://www.williamsbrewing.com`) | Custom | `https://www.williamsbrewing.com/Webpage/StoreSearch?Keywords={query}` |
+| **2** | **Williams Brewing** (`https://www.williamsbrewing.com`) | Custom | `https://www.williamsbrewing.com/Search?Keywords={query}` |
 | **3** | **Great Fermentations** (`https://www.greatfermentations.com`) | Odoo | `https://www.greatfermentations.com/shop?search={query}` |
 
 #### Paste-URL Auto-Fill Pipeline (`POST /api/v1/inventory/fetch-supplier-url`)
@@ -838,6 +838,20 @@ When the user pastes any supplier product link into the Inventory or Order form:
    * **Williams Brewing & Great Fermentations Adapters:**
      * Parse Schema.org `application/ld+json` (`@type: Product`) for title, brand, SKU, price, and description, then apply the shared regex brewing-spec extractor (`°L`, `Alpha Acids`, `Attenuation`, `Flocculation/Sedimentation`, `Fermentation Temp`) for uniform auto-fill.
 3. **Interactive Form Population:** Returns a `SupplierProductPreview` payload that populates the Add/Edit Inventory form—never overwriting user-owned fields (`quantity`, `location_text`, or brewer-entered lot `alpha_acid_pct`) without confirmation.
+
+---
+
+### 7.4 Strict 3-Vendor Inventory & Antigravity (`agy`) Ingredient Conversion (`backend/carson/engine/converter.py`)
+
+* **Library vs. Inventory Boundary:**
+  * `library_recipes` preserves raw text descriptions for malt names, hop varieties, and yeast names imported from Brewfather, AHA, or BeerXML.
+  * `inventory_items` enforces `validate_allowed_vendor_url(url)` restricting all items to `morebeer.com`, `williamsbrewing.com`, and `greatfermentations.com`. Ingredient names and characteristics are scraped authoritatively from the vendor page (`POST /api/v1/inventory/from-url` supports link-only creation with `quantity = 0` and blank `location_text`). Only `quantity`, freeform `location_text`, `reorder_threshold`, `best_before_date`, and `notes` are user-editable (`PATCH /api/v1/inventory/{id}`); website specs can be re-synced anytime via `POST /api/v1/inventory/{id}/refresh`.
+* **Live Preferred-Vendor Search (`backend/carson/importers/vendor_search.py`):**
+  * Concurrently queries **MoreBeer** (`/search/suggest.json`), **Williams Brewing** (`/Search?Keywords=...`), and **Great Fermentations** (`/shop?search=...`) in ranked priority order.
+* **Antigravity (`agy`) Recipe Promotion Pipeline (`POST /api/v1/library/{id}/convert-preview` → `POST /api/v1/library/{id}/promote`):**
+  * Invokes the local `agy` CLI (`--print --output-format json --disable-slash-commands --json-schema ...`) with the Library recipe's text ingredients, current Inventory catalog, and live vendor search results.
+  * For each ingredient, Antigravity outputs `exact_inventory`, `close_inventory_match` (recommending an on-hand substitute + vendor link), or `no_inventory_match` (recommending a verified vendor link).
+  * In the review modal, the user can accept an exact/close inventory match OR click **"Add Link & Use"** to create a link-only (`Qty 0`, no location) inventory item from the recommended vendor URL and map the promoted recipe's ingredient (`inventory_item_id` + authoritative website name & specs) directly to it.
 
 ---
 

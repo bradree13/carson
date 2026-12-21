@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -7,21 +7,30 @@ import {
   ExternalLink,
   FileUp,
   Globe,
+  Link2,
+  Loader2,
   Plus,
   Search,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
-import { api, LibraryRecipe } from '../api/client';
+import {
+  api,
+  IngredientMappingChoice,
+  InventoryItem,
+  LibraryRecipe,
+  RecipeConversionPreview,
+} from '../api/client';
 import { SrmSwatch } from '../components/SrmSwatch';
 import { DEFAULT_UNITS, formatLovibond, formatMass, formatTemp, formatVolume } from '../lib/units';
 
 export function LibraryPage() {
   const qc = useQueryClient();
-  const navigate = useNavigate();
   const [q, setQ] = useState('');
   const [sourceFilter, setSourceFilter] = useState('all');
   const [selected, setSelected] = useState<LibraryRecipe | null>(null);
+  const [convertingRecipe, setConvertingRecipe] = useState<LibraryRecipe | null>(null);
   const [showImport, setShowImport] = useState(false);
 
   const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: api.getSettings });
@@ -30,16 +39,6 @@ export function LibraryPage() {
   const { data: items = [], isLoading } = useQuery({
     queryKey: ['library', q, sourceFilter],
     queryFn: () => api.listLibrary({ q, source_type: sourceFilter }),
-  });
-
-  const promoteMut = useMutation({
-    mutationFn: (id: string) => api.promoteLibraryRecipe(id),
-    onSuccess: (recipe) => {
-      qc.invalidateQueries({ queryKey: ['library'] });
-      qc.invalidateQueries({ queryKey: ['recipes'] });
-      qc.invalidateQueries({ queryKey: ['dashboard'] });
-      navigate(`/recipes/${recipe.id}`);
-    },
   });
 
   const deleteMut = useMutation({
@@ -57,7 +56,7 @@ export function LibraryPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Recipe Library</h1>
           <p className="text-sm text-slate-400">
-            Imported reference recipes from Brewfather, AHA, BeerXML & BeerJSON
+            Reference recipes (text ingredient descriptions) — Antigravity converts ingredients to your vendor Inventory when selected
           </p>
         </div>
         <button
@@ -103,7 +102,7 @@ export function LibraryPage() {
         <div className="bg-slate-900 border border-dashed border-slate-700 rounded-2xl p-10 text-center space-y-3">
           <p className="text-slate-300 font-medium">Your Recipe Library is empty.</p>
           <p className="text-sm text-slate-400 max-w-md mx-auto">
-            Sync your 31 Brewfather recipes, paste an American Homebrewers Association (AHA) URL, or upload BeerXML / Brewfather JSON files.
+            Sync your Brewfather recipes, paste an American Homebrewers Association (AHA) URL, or upload BeerXML / Brewfather JSON files.
           </p>
           <button
             onClick={() => setShowImport(true)}
@@ -135,29 +134,17 @@ export function LibraryPage() {
                 </div>
 
                 <div className="mt-3 grid grid-cols-4 gap-1.5 text-center bg-slate-950/70 rounded-xl p-2 font-mono text-xs">
-                  <div>
-                    <div className="text-[10px] text-slate-500">OG</div>
-                    <div>{item.og?.toFixed(3) ?? '—'}</div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] text-slate-500">ABV</div>
-                    <div>{item.abv_pct != null ? `${item.abv_pct.toFixed(1)}%` : '—'}</div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] text-slate-500">IBU</div>
-                    <div>{item.ibu?.toFixed(0) ?? '—'}</div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] text-slate-500">SRM</div>
-                    <div>{item.color_srm?.toFixed(0) ?? '—'}</div>
-                  </div>
+                  <div><div className="text-[10px] text-slate-500">OG</div><div>{item.og?.toFixed(3) ?? '—'}</div></div>
+                  <div><div className="text-[10px] text-slate-500">ABV</div><div>{item.abv_pct != null ? `${item.abv_pct.toFixed(1)}%` : '—'}</div></div>
+                  <div><div className="text-[10px] text-slate-500">IBU</div><div>{item.ibu?.toFixed(0) ?? '—'}</div></div>
+                  <div><div className="text-[10px] text-slate-500">SRM</div><div>{item.color_srm?.toFixed(0) ?? '—'}</div></div>
                 </div>
               </div>
 
               <div className="mt-3 pt-3 border-t border-slate-800/80 flex items-center justify-between gap-2">
                 {item.in_my_recipes ? (
                   <span className="inline-flex items-center gap-1 text-xs text-emerald-400 font-medium">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Selected to Brew
+                    <CheckCircle2 className="w-3.5 h-3.5" /> In My Recipes
                   </span>
                 ) : (
                   <span className="text-xs text-slate-500">{formatVolume(item.batch_size_ml, prefs)}</span>
@@ -165,12 +152,11 @@ export function LibraryPage() {
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
-                    promoteMut.mutate(item.id);
+                    setConvertingRecipe(item);
                   }}
-                  disabled={promoteMut.isPending}
-                  className="px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-xs font-semibold"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-xs font-semibold"
                 >
-                  Select to Brew
+                  <Sparkles className="w-3.5 h-3.5" /> Select to Brew
                 </button>
               </div>
             </div>
@@ -199,12 +185,7 @@ export function LibraryPage() {
 
             <div className="p-5 overflow-y-auto space-y-4 text-sm">
               {selected.source_url && (
-                <a
-                  href={selected.source_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 text-xs text-amber-400 hover:underline"
-                >
+                <a href={selected.source_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-xs text-amber-400 hover:underline">
                   Source Recipe Link <ExternalLink className="w-3.5 h-3.5" />
                 </a>
               )}
@@ -226,12 +207,7 @@ export function LibraryPage() {
                 <div className="space-y-1.5">
                   {selected.recipe_spec.hops.map((h, idx) => (
                     <div key={idx} className="flex justify-between bg-slate-950/60 px-3 py-2 rounded-lg">
-                      <span>
-                        {h.name}{' '}
-                        <span className="text-xs text-slate-400">
-                          ({h.alpha_acid_pct}% AA · {h.use} {h.time_min != null ? `${h.time_min}m` : ''})
-                        </span>
-                      </span>
+                      <span>{h.name} <span className="text-xs text-slate-400">({h.alpha_acid_pct}% AA · {h.use} {h.time_min != null ? `${h.time_min}m` : ''})</span></span>
                       <span className="font-mono text-emerald-300">{formatMass(h.amount_g, 'hop', prefs)}</span>
                     </div>
                   ))}
@@ -255,13 +231,6 @@ export function LibraryPage() {
                   ))}
                 </div>
               </div>
-
-              {selected.notes && (
-                <div>
-                  <h3 className="text-xs uppercase font-semibold text-slate-400 mb-1">Notes</h3>
-                  <p className="text-xs text-slate-300 whitespace-pre-wrap bg-slate-950/60 p-3 rounded-lg">{selected.notes}</p>
-                </div>
-              )}
             </div>
 
             <div className="px-5 py-3.5 border-t border-slate-800 flex items-center justify-between gap-3">
@@ -272,17 +241,287 @@ export function LibraryPage() {
                 <Trash2 className="w-4 h-4" /> Remove
               </button>
               <button
-                onClick={() => promoteMut.mutate(selected.id)}
-                className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm"
+                onClick={() => {
+                  const rec = selected;
+                  setSelected(null);
+                  setConvertingRecipe(rec);
+                }}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm"
               >
-                Select to Brew →
+                <Sparkles className="w-4 h-4" /> Convert & Select to Brew →
               </button>
             </div>
           </div>
         </div>
       )}
 
+      {convertingRecipe && (
+        <AntigravityConvertModal
+          recipe={convertingRecipe}
+          onClose={() => setConvertingRecipe(null)}
+        />
+      )}
+
       {showImport && <ImportRecipeModal onClose={() => setShowImport(false)} />}
+    </div>
+  );
+}
+
+function AntigravityConvertModal({ recipe, onClose }: { recipe: LibraryRecipe; onClose: () => void }) {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+
+  const { data: inventory = [] } = useQuery({
+    queryKey: ['inventory', 'all', ''],
+    queryFn: () => api.listInventory({ category: 'all' }),
+  });
+
+  const [preview, setPreview] = useState<RecipeConversionPreview | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [selectedMap, setSelectedMap] = useState<Record<string, string | null>>({});
+  const [addingKey, setAddingKey] = useState<string | null>(null);
+  const [customUrlByKey, setCustomUrlByKey] = useState<Record<string, string>>({});
+  const [promoting, setPromoting] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setErrorMsg(null);
+    api
+      .convertLibraryRecipePreview(recipe.id)
+      .then((res) => {
+        if (!active) return;
+        setPreview(res);
+        const init: Record<string, string | null> = {};
+        for (const it of res.items) {
+          const k = `${it.category}:${it.index}`;
+          init[k] = it.matched_inventory_id ?? it.recommended_inventory_id ?? null;
+        }
+        setSelectedMap(init);
+      })
+      .catch((e) => {
+        if (active) setErrorMsg(e.message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [recipe.id]);
+
+  async function handleAddVendorLinkAndMap(key: string, url: string) {
+    setAddingKey(key);
+    setErrorMsg(null);
+    try {
+      // Link-only inventory creation: Qty 0, blank storage location!
+      const created: InventoryItem = await api.createInventoryFromUrl({
+        url,
+        quantity: 0,
+        location_text: '',
+      });
+      await qc.invalidateQueries({ queryKey: ['inventory'] });
+      setSelectedMap((prev) => ({ ...prev, [key]: created.id }));
+    } catch (e: any) {
+      setErrorMsg(e.message);
+    } finally {
+      setAddingKey(null);
+    }
+  }
+
+  async function handlePromote() {
+    if (!preview) return;
+    setPromoting(true);
+    setErrorMsg(null);
+    try {
+      const mappings: IngredientMappingChoice[] = preview.items.map((it) => ({
+        category: it.category,
+        index: it.index,
+        inventory_item_id: selectedMap[`${it.category}:${it.index}`] ?? null,
+      }));
+      const created = await api.promoteLibraryRecipe(recipe.id, { mappings });
+      qc.invalidateQueries({ queryKey: ['library'] });
+      qc.invalidateQueries({ queryKey: ['recipes'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
+      onClose();
+      navigate(`/recipes/${created.id}`);
+    } catch (e: any) {
+      setErrorMsg(e.message);
+    } finally {
+      setPromoting(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div className="bg-slate-900 border border-slate-700 w-full sm:max-w-3xl max-h-[92vh] rounded-t-2xl sm:rounded-2xl overflow-hidden flex flex-col">
+        <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-5 h-5 text-amber-400" />
+              <h2 className="font-bold text-lg">Antigravity Ingredient Conversion</h2>
+            </div>
+            <p className="text-xs text-slate-400">
+              Converting <strong>{recipe.name}</strong> into your vendor-backed Inventory
+            </p>
+          </div>
+          <button onClick={onClose} className="p-2 text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
+        </div>
+
+        <div className="p-5 overflow-y-auto space-y-4 text-sm">
+          {errorMsg && (
+            <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs">{errorMsg}</div>
+          )}
+
+          {loading ? (
+            <div className="py-12 text-center space-y-3">
+              <Loader2 className="w-8 h-8 text-amber-400 animate-spin mx-auto" />
+              <div className="font-medium text-slate-200">
+                Antigravity is matching ingredients & searching MoreBeer, Williams Brewing, and Great Fermentations…
+              </div>
+              <div className="text-xs text-slate-400">
+                Recommending close inventory matches and verified vendor links for any missing items
+              </div>
+            </div>
+          ) : preview ? (
+            <>
+              <div className="flex items-center justify-between bg-slate-950/70 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs">
+                <span className="text-slate-300">{preview.engine_note}</span>
+                <span className={`px-2 py-0.5 rounded-full font-semibold ${
+                  preview.conversion_engine === 'antigravity'
+                    ? 'bg-amber-500/20 text-amber-300'
+                    : 'bg-slate-800 text-slate-300'
+                }`}>
+                  {preview.conversion_engine === 'antigravity' ? 'Antigravity AI' : 'Built-in Matcher'}
+                </span>
+              </div>
+
+              <div className="space-y-3">
+                {preview.items.map((it) => {
+                  const key = `${it.category}:${it.index}`;
+                  const catInv = inventory.filter((x) => x.category === it.category);
+                  const chosenId = selectedMap[key] ?? '';
+                  const isAdding = addingKey === key;
+
+                  return (
+                    <div key={key} className="bg-slate-950/80 border border-slate-800 rounded-xl p-3.5 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300">
+                            {it.category}
+                          </span>
+                          <span className="font-semibold text-slate-100">{it.recipe_name}</span>
+                          <span className="text-xs font-mono text-slate-400">({it.amount_display})</span>
+                        </div>
+                        <span className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${
+                          it.match_status === 'exact_inventory'
+                            ? 'bg-emerald-500/15 text-emerald-300'
+                            : it.match_status === 'close_inventory_match'
+                              ? 'bg-amber-500/15 text-amber-300'
+                              : 'bg-rose-500/15 text-rose-300'
+                        }`}>
+                          {it.match_status === 'exact_inventory'
+                            ? 'In Inventory'
+                            : it.match_status === 'close_inventory_match'
+                              ? 'Close Match Available'
+                              : 'Not in Inventory'}
+                        </span>
+                      </div>
+
+                      {it.reasoning && <p className="text-xs text-slate-400">{it.reasoning}</p>}
+
+                      {/* Inventory Selector */}
+                      <div className="space-y-1">
+                        <label className="block text-[11px] text-slate-400">Map to Inventory Item</label>
+                        <select
+                          value={chosenId}
+                          onChange={(e) => setSelectedMap((prev) => ({ ...prev, [key]: e.target.value || null }))}
+                          className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-xs"
+                        >
+                          <option value="">— Keep recipe text (unlinked) —</option>
+                          {catInv.map((inv) => (
+                            <option key={inv.id} value={inv.id}>
+                              {inv.name} [{inv.supplier_name}]
+                              {inv.id === it.recommended_inventory_id ? ' ★ Recommended Close Match' : ''}
+                              {inv.quantity === 0 ? ' (Qty 0 - Link only)' : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* Vendor Recommendations when not an exact match */}
+                      {it.match_status !== 'exact_inventory' && (
+                        <div className="pt-2 border-t border-slate-800/80 space-y-2">
+                          <div className="text-[11px] font-semibold text-amber-300">
+                            Or Add Vendor Product to Inventory (Link Only · Qty 0 · No Location Required):
+                          </div>
+
+                          {it.vendor_candidates.length > 0 && (
+                            <div className="space-y-1.5">
+                              {it.vendor_candidates.slice(0, 3).map((vc, idx) => (
+                                <div key={idx} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 text-xs">
+                                  <div className="min-w-0">
+                                    <span className="font-semibold text-amber-300 mr-1.5">[{vc.vendor_name}]</span>
+                                    <a href={vc.url} target="_blank" rel="noreferrer" className="text-slate-200 hover:underline inline-flex items-center gap-1">
+                                      {vc.title} <ExternalLink className="w-3 h-3 shrink-0" />
+                                    </a>
+                                    {vc.price_usd != null && <span className="ml-2 font-mono text-slate-400">${vc.price_usd.toFixed(2)}</span>}
+                                  </div>
+                                  <button
+                                    type="button"
+                                    disabled={isAdding}
+                                    onClick={() => handleAddVendorLinkAndMap(key, vc.url)}
+                                    className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 font-semibold shrink-0"
+                                  >
+                                    {isAdding ? <Loader2 className="w-3 h-3 animate-spin" /> : <Link2 className="w-3 h-3" />}
+                                    Add Link & Use
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {/* Optional custom vendor URL paste */}
+                          <div className="flex gap-1.5">
+                            <input
+                              value={customUrlByKey[key] ?? ''}
+                              onChange={(e) => setCustomUrlByKey((p) => ({ ...p, [key]: e.target.value }))}
+                              placeholder="Or paste MoreBeer / Williams / Great Fermentations URL…"
+                              className="flex-1 px-2.5 py-1.5 bg-slate-900 border border-slate-800 rounded-lg text-xs"
+                            />
+                            <button
+                              type="button"
+                              disabled={isAdding || !(customUrlByKey[key] ?? '').trim()}
+                              onClick={() => handleAddVendorLinkAndMap(key, customUrlByKey[key].trim())}
+                              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-xs font-semibold"
+                            >
+                              Add Link
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          ) : null}
+        </div>
+
+        <div className="px-5 py-3.5 border-t border-slate-800 flex items-center justify-end gap-2">
+          <button onClick={onClose} className="px-4 py-2.5 rounded-xl text-sm text-slate-300 hover:bg-slate-800">
+            Cancel
+          </button>
+          <button
+            onClick={handlePromote}
+            disabled={loading || promoting || !preview}
+            className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-semibold text-sm"
+          >
+            {promoting ? 'Creating Recipe…' : 'Create My Recipe →'}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -405,36 +644,17 @@ function ImportRecipeModal({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="p-5 overflow-y-auto space-y-4">
-          {errorMsg && (
-            <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs">{errorMsg}</div>
-          )}
-          {statusMsg && (
-            <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs">{statusMsg}</div>
-          )}
+          {errorMsg && <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs">{errorMsg}</div>}
+          {statusMsg && <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs">{statusMsg}</div>}
 
           {tab === 'brewfather' && (
             <div className="space-y-3">
               <p className="text-xs text-slate-400">
                 Pull all recipes directly from Brewfather API v2. Leave fields blank to use credentials saved in <strong>Settings</strong>.
               </p>
-              <input
-                value={bfUser}
-                onChange={(e) => setBfUser(e.target.value)}
-                placeholder="Brewfather User ID (optional if saved in Settings)"
-                className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm"
-              />
-              <input
-                type="password"
-                value={bfKey}
-                onChange={(e) => setBfKey(e.target.value)}
-                placeholder="Brewfather API Key (optional if saved in Settings)"
-                className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm"
-              />
-              <button
-                onClick={handleBrewfatherSync}
-                disabled={busy}
-                className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-semibold text-sm"
-              >
+              <input value={bfUser} onChange={(e) => setBfUser(e.target.value)} placeholder="Brewfather User ID (optional if saved in Settings)" className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm" />
+              <input type="password" value={bfKey} onChange={(e) => setBfKey(e.target.value)} placeholder="Brewfather API Key (optional if saved in Settings)" className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm" />
+              <button onClick={handleBrewfatherSync} disabled={busy} className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-semibold text-sm">
                 {busy ? 'Syncing from Brewfather…' : 'Sync All Brewfather Recipes'}
               </button>
             </div>
@@ -445,24 +665,9 @@ function ImportRecipeModal({ onClose }: { onClose: () => void }) {
               <p className="text-xs text-slate-400">
                 Paste an American Homebrewers Association recipe URL, OR paste copied recipe text if the page requires AHA member login.
               </p>
-              <input
-                value={ahaUrl}
-                onChange={(e) => setAhaUrl(e.target.value)}
-                placeholder="https://homebrewersassociation.org/homebrew-recipe/..."
-                className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm"
-              />
-              <textarea
-                rows={5}
-                value={ahaText}
-                onChange={(e) => setAhaText(e.target.value)}
-                placeholder="Optional: Paste AHA recipe text (title, batch size, ingredients, mash/fermentation notes)…"
-                className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs font-mono"
-              />
-              <button
-                onClick={handleAhaPreview}
-                disabled={busy || (!ahaUrl.trim() && !ahaText.trim())}
-                className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-50 font-semibold text-sm"
-              >
+              <input value={ahaUrl} onChange={(e) => setAhaUrl(e.target.value)} placeholder="https://homebrewersassociation.org/homebrew-recipe/..." className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm" />
+              <textarea rows={5} value={ahaText} onChange={(e) => setAhaText(e.target.value)} placeholder="Optional: Paste AHA recipe text…" className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs font-mono" />
+              <button onClick={handleAhaPreview} disabled={busy || (!ahaUrl.trim() && !ahaText.trim())} className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-50 font-semibold text-sm">
                 {busy ? 'Parsing AHA Recipe…' : 'Parse & Preview Recipe'}
               </button>
 
@@ -486,11 +691,7 @@ function ImportRecipeModal({ onClose }: { onClose: () => void }) {
                       {preview.warnings.map((w: string, i: number) => <li key={i}>{w}</li>)}
                     </ul>
                   )}
-                  <button
-                    onClick={handleCommitPreview}
-                    disabled={busy}
-                    className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm"
-                  >
+                  <button onClick={handleCommitPreview} disabled={busy} className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm">
                     Save to Recipe Library
                   </button>
                 </div>

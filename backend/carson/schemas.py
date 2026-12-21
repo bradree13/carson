@@ -243,6 +243,7 @@ class SupplierProductPreview(BaseModel):
 # ---------------------------------------------------------------------------
 
 class RecipeFermentable(BaseModel):
+    inventory_item_id: str | None = None
     name: str
     amount_g: float = Field(ge=0)
     color_lovibond: float = Field(default=2.0, ge=0)
@@ -252,6 +253,7 @@ class RecipeFermentable(BaseModel):
 
 
 class RecipeHop(BaseModel):
+    inventory_item_id: str | None = None
     name: str
     amount_g: float = Field(ge=0)
     alpha_acid_pct: float = Field(default=5.0, ge=0)
@@ -263,6 +265,7 @@ class RecipeHop(BaseModel):
 
 
 class RecipeYeast(BaseModel):
+    inventory_item_id: str | None = None
     name: str
     lab: str = ""
     code: str = ""
@@ -274,6 +277,7 @@ class RecipeYeast(BaseModel):
 
 
 class RecipeMisc(BaseModel):
+    inventory_item_id: str | None = None
     name: str
     amount: float = Field(ge=0)
     unit_kind: UnitKind = "mass_g"
@@ -424,3 +428,27 @@ class SettingsPayload(BaseModel):
     units: dict[str, Any] = Field(default_factory=dict)
     brewery: dict[str, Any] = Field(default_factory=dict)
     brewfather: dict[str, Any] = Field(default_factory=dict)
+
+class InventoryFromUrlIn(BaseModel):
+    url: str = Field(min_length=8)
+    quantity: float = Field(default=0.0, ge=0)
+    location_text: str = ""
+
+
+class InventoryUserPatchIn(BaseModel):
+    quantity: float | None = Field(default=None, ge=0)
+    location_text: str | None = None
+    reorder_threshold: float | None = None
+    best_before_date: str | None = None
+    notes: str | None = None
+
+
+class IngredientMappingChoice(BaseModel):
+    category: IngredientCategory
+    index: int = Field(ge=0)
+    inventory_item_id: str | None = None
+
+
+class PromoteRecipeRequest(BaseModel):
+    equipment_profile_id: str | None = None
+    mappings: list[IngredientMappingChoice] = Field(default_factory=list)
