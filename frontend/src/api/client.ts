@@ -454,6 +454,7 @@ export const api = {
     request<void>(`/api/v1/vendors/${id}`, { method: 'DELETE' }),
 
   // Inventory
+  getInventoryItem: (id: string) => request<InventoryItem>(`/api/v1/inventory/${id}`),
   listInventory: (params?: { category?: string; q?: string; location?: string }) => {
     const sp = new URLSearchParams();
     if (params?.category && params.category !== 'all') sp.set('category', params.category);

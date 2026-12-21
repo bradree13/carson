@@ -4,6 +4,7 @@ import { AppShell } from './components/AppShell';
 import { BatchesPlaceholderPage } from './pages/BatchesPlaceholderPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { EquipmentPage } from './pages/EquipmentPage';
+import { InventoryDetailPage } from './pages/InventoryDetailPage';
 import { InventoryPage } from './pages/InventoryPage';
 import { LibraryPage } from './pages/LibraryPage';
 import { RecipeEditorPage } from './pages/RecipeEditorPage';
@@ -30,6 +31,7 @@ export function App() {
             <Route path="/recipes" element={<RecipesPage />} />
             <Route path="/recipes/:id" element={<RecipeEditorPage />} />
             <Route path="/inventory" element={<InventoryPage />} />
+            <Route path="/inventory/:id" element={<InventoryDetailPage />} />
             <Route path="/batches" element={<BatchesPlaceholderPage />} />
             <Route path="/equipment" element={<EquipmentPage />} />
             <Route path="/settings" element={<SettingsPage />} />

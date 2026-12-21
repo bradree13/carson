@@ -10,6 +10,7 @@ import {
   Minus,
   Pencil,
   Plus,
+  QrCode,
   RefreshCw,
   Search,
   Sparkles,
@@ -22,6 +23,7 @@ import {
   SupplierProductPreview,
   VendorSearchHit,
 } from '../api/client';
+import { QrLabelModal } from '../components/QrLabelModal';
 import {
   DEFAULT_UNITS,
   formatLovibond,
@@ -50,6 +52,7 @@ export function InventoryPage() {
   const [showAdd, setShowAdd] = useState(false);
   const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
   const [ledgerItem, setLedgerItem] = useState<InventoryItem | null>(null);
+  const [qrItem, setQrItem] = useState<InventoryItem | null>(null);
 
   const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: api.getSettings });
   const { data: vendors = [] } = useQuery({ queryKey: ['vendors'], queryFn: api.listVendors });
@@ -171,6 +174,7 @@ export function InventoryPage() {
                     prefs={prefs}
                     onStep={(sign) => adjustMut.mutate({ id: item.id, delta: sign * quickStep(item) })}
                     onEdit={() => setEditingItem(item)}
+                    onQr={() => setQrItem(item)}
                     onLedger={() => setLedgerItem(item)}
                     onDelete={() => deleteMut.mutate(item.id)}
                   />
@@ -188,6 +192,7 @@ export function InventoryPage() {
               prefs={prefs}
               onStep={(sign) => adjustMut.mutate({ id: item.id, delta: sign * quickStep(item) })}
               onEdit={() => setEditingItem(item)}
+              onQr={() => setQrItem(item)}
               onLedger={() => setLedgerItem(item)}
               onDelete={() => deleteMut.mutate(item.id)}
             />
@@ -197,6 +202,7 @@ export function InventoryPage() {
 
       {showAdd && <AddByVendorUrlModal prefs={prefs} onClose={() => setShowAdd(false)} />}
       {editingItem && <EditUserFieldsModal item={editingItem} prefs={prefs} onClose={() => setEditingItem(null)} />}
+      {qrItem && <QrLabelModal item={qrItem} prefs={prefs} onClose={() => setQrItem(null)} />}
       {ledgerItem && <LedgerModal item={ledgerItem} prefs={prefs} onClose={() => setLedgerItem(null)} />}
     </div>
   );
@@ -206,6 +212,7 @@ function InventoryRowCard({
   item,
   prefs,
   onStep,
+  onQr,
   onEdit,
   onLedger,
   onDelete,
@@ -213,6 +220,7 @@ function InventoryRowCard({
   item: InventoryItem;
   prefs: UnitPrefs;
   onStep: (sign: 1 | -1) => void;
+  onQr: () => void;
   onEdit: () => void;
   onLedger: () => void;
   onDelete: () => void;
@@ -224,7 +232,7 @@ function InventoryRowCard({
           <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300">
             {item.category}
           </span>
-          <span className="font-semibold text-slate-100">{item.name}</span>
+          <Link to={`/inventory/${item.id}`} className="font-semibold text-slate-100 hover:text-amber-300 transition-colors">{item.name}</Link>
           {item.manufacturer_brand && (
             <span className="text-xs text-slate-400">({item.manufacturer_brand})</span>
           )}
@@ -310,6 +318,9 @@ function InventoryRowCard({
         </div>
 
         <div className="flex items-center gap-1">
+          <button onClick={onQr} className="p-2.5 rounded-lg text-slate-400 hover:text-amber-300 hover:bg-slate-800" title='Generate & print 1.5" × 1.5" QR code'>
+            <QrCode className="w-4 h-4" />
+          </button>
           <button onClick={onLedger} className="p-2.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800" title="Stock history">
             <History className="w-4 h-4" />
           </button>

@@ -90,6 +90,7 @@ Inventory tracks physical stock across four distinct categories: **Fermentables*
 | **INV-07** | **Inventory Ledger (Audit Trail):** Record every stock change (initial stock, manual adjustment, order receipt, batch prep deduction, reversal) with timestamp, delta, and linked Batch ID so stock discrepancies are always traceable. | P0 |
 | **INV-08** | **Reserved vs. Available Stock:** Track `On Hand`, `Reserved` (allocated to upcoming scheduled batches not yet pulled), and `Available` (`On Hand - Reserved`) so scheduling multiple consecutive batches accurately surfaces total reorder quantities. | P1 |
 | **INV-09** | **Low-Stock & Expiration Alerts:** Optional reorder threshold and best-before date per item with visual warnings on the Dashboard and Inventory screen. | P2 |
+| **INV-10** | **Printable 1.5" × 1.5" Ingredient QR Labels:** Every inventory item provides an offline QR code generator encoding the ingredient's webpage (Carson `/inventory/:id` page or vendor product URL) with true-to-scale **1.5 in × 1.5 in** print output (standard paper cut-out OR thermal 1.5"×1.5" label printer mode) plus 300-DPI PNG / SVG export. | P0 |
 
 ---
 
