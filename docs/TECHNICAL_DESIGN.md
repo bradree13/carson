@@ -2,8 +2,9 @@
 
 **Project:** Carson (Big Trees Brewing Management System)  
 **Repository:** `skullcreak/carson`  
-**Version:** 1.3  
-**Date:** December 20, 2026  
+**Version:** 1.4  
+**Date:** December 21, 2026  
+**Status:** Phase 1 Implemented & Live (`https://carson.treehouse.gotabot.ai/`, port `8085`)  
 **Related Document:** [PRD.md](./PRD.md)
 
 ---
@@ -90,7 +91,7 @@ Because Brewfather exports metric values (`kg`, `g`, `L`, `°C`), AHA publishes 
 | **Gravity** | Specific Gravity (`SG`, e.g., `1.068`) | `°P = -616.868 + 1111.14·SG - 630.272·SG² + 135.997·SG³` | `SG` (`1.068`) | `SG` or `°P` |
 | **Countable Units** | `count` (`REAL`) | Direct (`pkg`, `tablet`, `unit`, `vial`) | `pkg` / `unit` | `pkg` / `unit` |
 
-> **Design Rule:** Every numeric calculation in the backend operates solely on canonical units. Display formatting occurs exclusively in the frontend formatting layer using user preferences (`imperial`, `metric`, or `hybrid`).
+> **Design Rule:** Every numeric calculation in the backend operates solely on canonical units. Display formatting occurs exclusively in the frontend formatting layer (`frontend/src/lib/units.ts`) using user preferences (`imperial`, `metric`, or `hybrid`). In `formatMass()`, imperial grain weights round total ounces to tenths **before** splitting pounds and remainder ounces (`Math.floor(roundedTenthsOz / 16)`), ensuring `16.0 oz` cleanly carries into whole pounds (e.g., `4,535.92 g` renders as `10 lb`, never `9 lb 16.0 oz`, and `453.59 g` renders as `1 lb`).
 
 ---
 
@@ -601,56 +602,118 @@ export interface InventoryItem {
   bestBeforeDate?: string | null;
 }
 
+export interface WaterProfile {
+  name?: string;                  // Target/style water profile name (e.g. 'Hoppy NEIPA')
+  source_name?: string;           // Source water name (e.g. 'Distilled Water', 'RO Water')
+  calcium_ppm?: number | null;
+  magnesium_ppm?: number | null;
+  sodium_ppm?: number | null;
+  chloride_ppm?: number | null;
+  sulfate_ppm?: number | null;
+  bicarbonate_ppm?: number | null;
+  ph?: number | null;
+  mash_ph?: number | null;
+  so4_cl_ratio?: number | null;
+}
+
+export interface BjcpStyle {
+  code?: string;                  // e.g. '20B', '03D', '26D'
+  guide?: string;                 // e.g. 'BJCP 2021', 'BJCP 2015'
+  name?: string;
+  category?: string;
+  og_min?: number | null;
+  og_max?: number | null;
+  fg_min?: number | null;
+  fg_max?: number | null;
+  ibu_min?: number | null;
+  ibu_max?: number | null;
+  abv_min?: number | null;
+  abv_max?: number | null;
+  color_srm_min?: number | null;
+  color_srm_max?: number | null;
+}
+
+export interface IngredientInventoryMeta {
+  inventory_item_id: string;
+  supplier_name: string;
+  supplier_url: string;
+  location_text: string;
+  quantity: number;               // Live on-hand stock in canonical unit
+  unit_kind: UnitKind;
+}
+
+export interface WaterEquationsSettings {
+  trub_chiller_loss_ml: number;   // Default 2839.06 (0.75 gal)
+  boil_off_rate_ml_hr: number;    // Default 4542.49 (1.20 gal/hr)
+  mash_tun_deadspace_ml: number;  // Default 3500.0 (0.92 gal)
+  grain_absorption_ml_g: number;  // Default 1.0 (~0.12 gal/lb)
+  water_to_grist_ml_g: number;    // Default 2.8 (~1.34 qt/lb)
+  grain_temp_c: number;           // Default 20.0 (68.0 °F)
+  strike_temp_constant: number;   // Default 0.2 (Palmer infusion constant)
+  sparge_temp_c: number;          // Default 76.67 (170.0 °F)
+  no_sparge: boolean;             // Default false
+}
+
 export interface RecipeSpec {
   fermentables: Array<{
+    inventory_item_id?: string | null;
     name: string;
-    amountG: number;
-    colorLovibond: number;        // °L
-    potentialSg: number;          // e.g. 1.037
+    amount_g: number;
+    color_lovibond: number;       // °L
+    potential_sg: number;         // e.g. 1.037
     type: 'grain' | 'sugar' | 'dry_extract' | 'liquid_extract' | 'adjunct';
-    addAfterBoil?: boolean;
+    add_after_boil?: boolean;
   }>;
   hops: Array<{
+    inventory_item_id?: string | null;
     name: string;
-    amountG: number;
-    alphaAcidPct: number;
+    amount_g: number;
+    alpha_acid_pct: number;
     form: 'pellet' | 'whole' | 'cryo';
     use: 'first_wort' | 'boil' | 'flameout' | 'hopstand' | 'dry_hop';
-    timeMin?: number;             // Minutes in boil or hopstand
-    tempC?: number;               // Hopstand temp (e.g. 80°C)
-    dryHopDay?: number;           // Day of fermentation
+    time_min?: number | null;     // Minutes in boil or hopstand
+    temp_c?: number | null;       // Hopstand temp (e.g. 80°C)
+    dry_hop_day?: number | null;  // Day of fermentation
   }>;
   yeasts: Array<{
+    inventory_item_id?: string | null;
     name: string;
     lab?: string;
     code?: string;
-    amountCount: number;          // e.g. 1.0 pkg
+    amount_count: number;         // e.g. 1.0 pkg
     form: 'dry' | 'liquid' | 'slurry';
-    attenuationPct: number;
-    minTempC?: number;
-    maxTempC?: number;
+    attenuation_pct: number;
+    min_temp_c?: number | null;
+    max_temp_c?: number | null;
   }>;
   miscs: Array<{
+    inventory_item_id?: string | null;
     name: string;
     amount: number;
-    unitKind: UnitKind;
-    use: 'mash' | 'boil' | 'primary' | 'secondary' | 'kegging';
-    timeMin?: number;
+    unit_kind: UnitKind;
+    unit?: string;                // Display unit preserved from import ('g', 'ml', 'oz', 'tsp', 'items', 'pkg')
+    use: string;                  // 'mash' | 'sparge' | 'boil' | 'primary' | 'secondary' | 'bottling'
+    time_min?: number | null;
+    time_is_days?: boolean;
     type: string;
   }>;
-  mashSteps: Array<{
+  mash_profile_name?: string;
+  mash_steps: Array<{
     name: string;                 // e.g. 'Saccharification', 'Mash Out'
-    stepType: 'infusion' | 'temperature' | 'decoction' | 'mash_out';
-    targetTempC: number;
-    durationMin: number;
+    step_type: string;
+    target_temp_c: number;
+    duration_min: number;
   }>;
-  fermentationSteps: Array<{
+  fermentation_profile_name?: string;
+  fermentation_steps: Array<{
     name: string;                 // e.g. 'Primary', 'Diacetyl Rest', 'Cold Crash'
-    targetTempC: number;
-    durationDays: number;
+    target_temp_c: number;
+    duration_days: number;
   }>;
-  boilTimeMin: number;
-  carbonationVolCo2: number;
+  water_profile?: WaterProfile | null;
+  bjcp_style?: BjcpStyle | null;
+  boil_time_min: number;
+  carbonation_vol_co2: number;
 }
 
 export interface BrewDayPlan {
@@ -727,9 +790,10 @@ All calculations live in a pure, side-effect-free module (`backend/carson/engine
 5. **Strike vs. Sparge Split:**
    * If `no_sparge == true`: $V_{\text{strike}} = V_{\text{total}}$, $V_{\text{sparge}} = 0$.
    * Otherwise: $V_{\text{strike}} = (M_{\text{grain, g}} \times \text{water\_to\_grist\_ml\_g}) + V_{\text{mash\_tun\_deadspace}}$, clamped to $\le V_{\text{total}}$, and $V_{\text{sparge}} = \max(0, V_{\text{total}} - V_{\text{strike}})$.
-6. **Strike Water Temperature** (Palmer infusion formula, default grain temp $T_{\text{grain}} = 20^{\circ}\text{C} / 68^{\circ}\text{F}$):
-   $$T_{\text{strike, °F}} = \frac{0.2}{R_{\text{qt/lb}}} \times (T_{\text{mash, °F}} - T_{\text{grain, °F}}) + T_{\text{mash, °F}}$$
+6. **Strike Water Temperature** (Palmer infusion formula, configurable grain temp $T_{\text{grain}}$ [default $20^{\circ}\text{C} / 68^{\circ}\text{F}$] and Palmer constant $C_{\text{strike}}$ [default `0.20`]):
+   $$T_{\text{strike, °F}} = \frac{C_{\text{strike}}}{R_{\text{qt/lb}}} \times (T_{\text{mash, °F}} - T_{\text{grain, °F}}) + T_{\text{mash, °F}}$$
    where $R_{\text{qt/lb}}$ is the mash thickness in quarts per pound of grain.
+* **Settings Override Integration:** All water equation parameters (`WaterEquationsSettings`) are stored in `app_settings['water_equations']` (defaulting to the primary BrewZilla 65L profile), displayed alongside all 7 equations on `/settings`, and overlaid via `apply_water_equations_to_equipment()` in both `POST /api/v1/recipes/calculate` and `mcp_server.py`.
 7. **Mash-Out:** Automatically appended if not already defined in the recipe's mash steps, using `equipment.default_mash_out_temp_c` (`75.56°C / 168°F` for 10 min).
 
 ---
@@ -801,6 +865,9 @@ All importers output a standardized **`ImportPreviewResponse`** so the UI render
    * Maps Brewfather metric fields directly into Carson canonical units (`kg → g`, `L → mL`, `EBC → °L`, `°C → °C`), preserving `brewfather_id` for idempotent re-imports.
 2. **Brewfather JSON / BeerXML 1.0 / BeerJSON 1.0 File Upload:**
    * Enables offline bulk migration even after a Brewfather subscription is canceled.
+   * Extracts full **Mash Profiles** (`mash_profile_name` + steps), **Fermentation Profiles** (`fermentation_profile_name` + multi-stage steps), **Misc Ingredients** (preserving display `unit` and `time_is_days`), **Water Profiles** (`WaterProfile`: target/source name, 6-ion ppm chemistry, pH, mash pH, `SO₄:Cl` ratio), and **BJCP Style** metadata (`BjcpStyle`: code, guide, name, category, OG/FG/IBU/ABV/SRM target ranges).
+3. **Idempotent Library Profile Backfill (`db._backfill_library_profiles`):**
+   * On `init_db()`, hydrates any existing `library_recipes` rows that lack `water_profile`, `bjcp_style`, `mash_profile_name`, `fermentation_profile_name`, or misc `unit` fields directly from their stored `raw_import_payload`.
 
 ### 7.2 American Homebrewers Association (AHA) Importer (`backend/carson/importers/aha.py`)
 AHA recipe pages (`homebrewersassociation.org/homebrew-recipe/...`) embed recipe metadata in structured HTML sections (and/or BeerXML links for members). Carson implements a resilient **3-stage parsing pipeline**:
@@ -843,15 +910,17 @@ When the user pastes any supplier product link into the Inventory or Order form:
 
 ### 7.4 Strict 3-Vendor Inventory & Antigravity (`agy`) Ingredient Conversion (`backend/carson/engine/converter.py`)
 
-* **Library vs. Inventory Boundary:**
+* **Library vs. Inventory Boundary & Rename Propagation:**
   * `library_recipes` preserves raw text descriptions for malt names, hop varieties, and yeast names imported from Brewfather, AHA, or BeerXML.
-  * `inventory_items` dynamically loads the `vendors` table (`ORDER BY priority_rank ASC`) and enforces `validate_allowed_vendor_url(url, approved_vendors)` against the user's current Approved Vendor list (preloaded with MoreBeer, Williams Brewing, and Great Fermentations; add/delete/reorder via `/api/v1/vendors` and `POST /api/v1/vendors/reorder`). Ingredient names and characteristics are scraped authoritatively from the vendor page (`POST /api/v1/inventory/from-url` supports link-only creation with `quantity = 0` and blank `location_text`). Only `quantity`, freeform `location_text`, `reorder_threshold`, `best_before_date`, and `notes` are user-editable (`PATCH /api/v1/inventory/{id}`); website specs can be re-synced anytime via `POST /api/v1/inventory/{id}/refresh`.
-* **Live Preferred-Vendor Search (`backend/carson/importers/vendor_search.py`):**
+  * `inventory_items` dynamically loads the `vendors` table (`ORDER BY priority_rank ASC`) and enforces `validate_allowed_vendor_url(url, approved_vendors)` against the user's current Approved Vendor list (preloaded with MoreBeer, Williams Brewing, and Great Fermentations; add/delete/reorder via `/api/v1/vendors` and `POST /api/v1/vendors/reorder`). Technical specs (**Lovibond `°L`**, AA%, attenuation) and `supplier_url` remain strictly locked to the vendor page (`POST /api/v1/inventory/from-url` supports link-only creation with `quantity = 0` and blank `location_text`; specs can be re-synced via `POST /api/v1/inventory/{id}/refresh`).
+  * `PATCH /api/v1/inventory/{id}` allows editing `name`, `quantity`, freeform `location_text`, `reorder_threshold`, `best_before_date`, and `notes`. When `name` changes, `_propagate_inventory_rename_to_recipes()` updates all matching ingredients in `recipes.recipe_spec_json` (by `inventory_item_id` or prior normalized name) and inserts the prior normalized name into `ingredient_aliases`.
+* **Live Preferred-Vendor Search with Fermentable Lovibond Extraction (`backend/carson/importers/vendor_search.py` & `malt_lookup.py`):**
   * Concurrently queries **MoreBeer** (`/search/suggest.json`), **Williams Brewing** (`/Search?Keywords=...`), and **Great Fermentations** (`/shop?search=...`) in ranked priority order.
+  * For `category == "fermentable"`, runs `extract_lovibond_from_text()` against Shopify HTML `body` snippets, Odoo product cards, and titles (with `MALT_REFERENCE` fallback and non-grain title filtering) to populate `VendorSearchHit.color_lovibond`.
 * **Antigravity (`agy`) Recipe Promotion Pipeline (`POST /api/v1/library/{id}/convert-preview` → `POST /api/v1/library/{id}/promote`):**
-  * Invokes the local `agy` CLI (`--print --output-format json --disable-slash-commands --json-schema ...`) with the Library recipe's text ingredients, current Inventory catalog, and live vendor search results.
-  * For each ingredient, Antigravity outputs `exact_inventory`, `close_inventory_match` (recommending an on-hand substitute + vendor link), or `no_inventory_match` (recommending a verified vendor link).
-  * In the review modal, the user can accept an exact/close inventory match OR click **"Add Link & Use"** to create a link-only (`Qty 0`, no location) inventory item from the recommended vendor URL and map the promoted recipe's ingredient (`inventory_item_id` + authoritative website name & specs) directly to it.
+  * Invokes the local `agy` CLI (`--print --output-format json --disable-slash-commands --json-schema ...`) with the Library recipe's text ingredients (including `color_lovibond`), current Inventory catalog (including `color_lovibond`), and live vendor search results (including `color_lovibond`).
+  * `IngredientConversionItem` returns `recipe_color_lovibond`, `matched_inventory_color_lovibond`, `recommended_inventory_color_lovibond`, `recommended_vendor_color_lovibond`, and `vendor_candidates[].color_lovibond` so the conversion modal displays Lovibond ratings for both the recipe grain and every suggested grain (inventory match, dropdown options, and vendor candidates).
+  * In the review modal, the user can accept an exact/close inventory match OR click **"Add Link & Use"** to create a link-only (`Qty 0`, no location) inventory item from the recommended vendor URL and map the promoted recipe's ingredient (`inventory_item_id` + name & specs) directly to it.
 
 ---
 
@@ -860,21 +929,26 @@ When the user pastes any supplier product link into the Inventory or Order form:
 | Domain | Method & Path | Purpose |
 |---|---|---|
 | **Dashboard** | `GET /api/v1/dashboard` | Active fermenters, active kegs, next scheduled batches, open order counts, low-stock alerts |
-| **Library** | `GET /api/v1/library` | Search/filter Library recipes |
+| **Library** | `GET /api/v1/library` | Search/filter Library recipes (sorted `LOWER(name) ASC`) |
 | | `POST /api/v1/library/import/brewfather-api` | Pull & preview/commit recipes from Brewfather API |
 | | `POST /api/v1/library/import/aha-url` | Fetch & parse AHA URL into preview payload |
 | | `POST /api/v1/library/import/file` | Parse uploaded Brewfather JSON, BeerXML, BeerJSON, or AHA HTML |
 | | `POST /api/v1/library` | Commit verified import into `library_recipes` |
-| | `POST /api/v1/library/{id}/promote` | Clone Library recipe into active `recipes` table |
-| **Recipes** | `GET /api/v1/recipes` | List curated recipes with live inventory readiness summary |
-| | `POST /api/v1/recipes` / `PUT /api/v1/recipes/{id}` | Create or update recipe (auto-recalculates OG/FG/IBU/SRM/ABV) |
-| | `POST /api/v1/recipes/calculate` | Stateless live math preview for recipe editor |
+| | `POST /api/v1/library/{id}/convert-preview` | Run Antigravity (`agy`) + live vendor search conversion preview (with grain Lovibond ratings) |
+| | `POST /api/v1/library/{id}/promote` | Promote Library recipe into active `recipes` table with mapped `inventory_item_id`s |
+| **Recipes** | `GET /api/v1/recipes` | List curated recipes (`LOWER(name) ASC`) with live `stock_readiness` and `ingredient_links` (vendor URL, location, stock qty) |
+| | `GET /api/v1/recipes/{id}` | Full recipe detail with live `stock_readiness` and `ingredient_links` |
+| | `POST /api/v1/recipes` / `PUT /api/v1/recipes/{id}` | Create or update recipe & notes (auto-recalculates OG/FG/IBU/SRM/ABV) |
+| | `POST /api/v1/recipes/calculate` | Stateless live math + water/mash preview applying saved `water_equations` settings |
 | | `POST /api/v1/recipes/{id}/scale` | Scale recipe to target batch volume & equipment efficiency |
 | **Inventory** | `GET /api/v1/inventory` | List items (filter by `category`, `location`, `vendor`, `q`, `low_stock`), includes `reserved` & `available` |
-| | `POST /api/v1/inventory` / `PATCH /api/v1/inventory/{id}` | Create or edit item (Name, °L, Location, Supplier URL, Specs) |
+| | `POST /api/v1/inventory/from-url` | Add vendor-validated item from approved vendor product URL (supports link-only `Qty = 0`, blank location) |
+| | `GET /api/v1/inventory/vendor-search` | Live priority-ranked product search across Approved Vendors (with fermentable `color_lovibond`) |
+| | `PATCH /api/v1/inventory/{id}` | Update user-editable fields (`name`, `quantity`, `location_text`, `notes`, `reorder_threshold`, `best_before_date`; keeps Lovibond & vendor URL locked; propagates renames to My Recipes) |
+| | `POST /api/v1/inventory/{id}/refresh` | Re-scrape vendor product URL to refresh specs without touching quantity or location |
 | | `POST /api/v1/inventory/{id}/adjust` | Quick stock adjustment with ledger entry |
 | | `GET /api/v1/inventory/{id}/transactions` | View audit trail for an item |
-| | `POST /api/v1/inventory/fetch-supplier-url` | Scrape MoreBeer / Williams Brewing / Great Fermentations URL to auto-fill ingredient specs, variants & pricing |
+| | `POST /api/v1/inventory/fetch-supplier-url` | Scrape Approved Vendor URL to auto-fill ingredient specs, variants & pricing |
 | | `POST /api/v1/inventory/import/brewfather` | Import inventory items from Brewfather API/JSON |
 | **Batches** | `GET /api/v1/batches` | List batches (filter by status, date range for Calendar view) |
 | | `POST /api/v1/batches` | Schedule new batch from Recipe + Equipment Profile (auto-reconciles inventory) |
@@ -891,10 +965,10 @@ When the user pastes any supplier product link into the Inventory or Order form:
 | **Orders** | `GET /api/v1/orders` | Vendor-grouped order list across batches |
 | | `POST /api/v1/orders/generate` | Generate order items from shortage(s) of selected batch(es) |
 | | `POST /api/v1/orders/{id}/receive` | Mark received & atomically add stock into Inventory |
-| **Equipment** | `CRUD /api/v1/equipment-profiles` | Manage brewhouse profiles (BrewZilla 65L default seeded) |
+| **Equipment** | `CRUD /api/v1/equipment-profiles` | Manage brewhouse profiles (BrewZilla 65L 10 gal default seeded) |
 | | `CRUD /api/v1/vessels` | Manage Fermenters (`FV-*`) & Kegs (`KEG-*`) |
-| | `CRUD /api/v1/locations` & `/api/v1/vendors` | Manage storage locations & vendor presets |
-| **Settings** | `GET/PUT /api/v1/settings` | Unit system (`imperial`/`metric`/`hybrid`), Brewfather API config |
+| | `CRUD /api/v1/vendors` & `POST /api/v1/vendors/reorder` | Manage dynamic Approved Vendor list & priority ranks |
+| **Settings** | `GET/PUT /api/v1/settings` | Unit system (`imperial`/`metric`/`hybrid`), **Water Calculation Equations** (`water_equations`), Brewery metadata, Brewfather API config |
 | | `GET /api/v1/backup/download` | Safe online SQLite backup download (`.db` snapshot) |
 
 ---
@@ -919,24 +993,26 @@ frontend/
 │   ├── manifest.webmanifest       # PWA install metadata ("Carson — Big Trees Brewing")
 │   └── icons/                     # 192x192, 512x512 maskable icons
 └── src/
-    ├── api/                       # Generated OpenAPI types + TanStack Query hooks
+    ├── api/
+    │   └── client.ts              # Typed REST client & domain interfaces (RecipeSpec, IngredientInventoryMeta, WaterEquationsSettings)
     ├── lib/
-    │   ├── units.ts               # Lossless canonical <-> Imperial/Metric/Hybrid formatters
-    │   ├── wakeLock.ts            # Screen Wake Lock hook
-    │   └── timers.ts              # Wall-clock Brew Day timer engine + Web Audio chimes
+    │   └── units.ts               # Lossless canonical <-> Imperial/Metric/Hybrid formatters (with 16 oz -> 1 lb rollover)
     ├── components/
-    │   ├── layout/                # AppShell (Desktop Sidebar + Mobile BottomNav)
-    │   ├── ui/                    # Touch-friendly buttons, badges, cards, drawers, modals
-    │   └── brewing/               # SRM beer color swatch, Gravity/IBU badges, StageStepper
+    │   ├── AppShell.tsx           # Responsive Desktop Sidebar + Mobile BottomNav
+    │   ├── RecipeDetailContent.tsx # Shared Recipe Detail renderer (Style ranges, Ingredients w/ vendor links & locations & stock toggle, Mash, Fermentation, Water)
+    │   ├── QrLabelModal.tsx       # Printable 1.5" x 1.5" QR label generator
+    │   └── SrmSwatch.tsx          # SRM beer color swatch
     └── pages/
         ├── DashboardPage.tsx      # Cellar (Fermenters & Kegs) + Next Brews
-        ├── LibraryPage.tsx        # Catalog + ImportWizard (Brewfather / AHA / File)
-        ├── RecipesPage.tsx        # Selected Brew List + Live RecipeEditor
-        ├── InventoryPage.tsx      # Tabs (Fermentables/Hops/Yeast/Misc/Locations) + QuickAdjust
-        ├── BatchesPage.tsx        # Pipeline + ScheduleCalendar + VendorOrderList
-        ├── BatchDetailPage.tsx    # 6-Stage Workspace (Recipe/Orders/Prep/BrewDay/Ferm/Serving)
-        ├── EquipmentPage.tsx      # Profiles, Fermenters, Kegs, Locations, Vendors
-        └── SettingsPage.tsx       # Units, Brewfather Sync, Backup
+        ├── LibraryPage.tsx        # A–Z Library Catalog, Import Modal, Detail Modal, AntigravityConvertModal (w/ Lovibond ratings)
+        ├── RecipesPage.tsx        # A–Z Selected Brew List w/ BJCP & Stock Readiness badges
+        ├── RecipeDetailPage.tsx   # Unified Library-style Detail (/recipes/:id): vendor links, locations, clickable stock toggle, Scale, editable Notes
+        ├── RecipeEditorPage.tsx   # Column-titled Recipe Editor (/recipes/new & /recipes/:id/edit)
+        ├── InventoryPage.tsx      # Category Tabs, Vendor Search/URL Add, EditStockModal (editable Name, locked °L & URL)
+        ├── InventoryDetailPage.tsx # Ingredient Detail, Stock/Name/Location Edit, QR Label Print, Ledger
+        ├── BatchesPlaceholderPage.tsx # Phase 2 Batches workspace preview
+        ├── EquipmentPage.tsx      # BrewZilla 65L Profile, Fermenters, Kegs, Dynamic Approved Vendors
+        └── SettingsPage.tsx       # Units, Water Calculation Equations (7 live formulas + editable defaults), Brewfather Sync, SQLite Backup
 ```
 
 ---
@@ -949,33 +1025,33 @@ carson/
 ├── README.md
 ├── pyproject.toml                 # Python 3.12+, uv-managed dependencies
 ├── uv.lock
+├── run.sh                         # Local launcher (--build, --dev, default port 8085)
 ├── Dockerfile                     # Multi-stage build (Node Vite build -> Python slim runtime)
-├── docker-compose.yml             # Single-container mini PC deployment with persistent /data volume
+├── docker-compose.yml             # Single-container deployment with persistent /data volume
+├── scripts/
+│   └── carson-update.sh           # Automated git pull, uv sync, PWA build, launchd restart & health check
 ├── docs/
 │   ├── PRD.md
 │   └── TECHNICAL_DESIGN.md
 ├── backend/
-│   ├── alembic/                   # Database migrations
 │   ├── carson/
 │   │   ├── main.py                # FastAPI entrypoint + SPA static file mount
 │   │   ├── config.py              # Environment / paths configuration
-│   │   ├── db.py                  # SQLite WAL engine & session management
-│   │   ├── models/                # SQLAlchemy ORM models
-│   │   ├── schemas/               # Pydantic v2 request/response & RecipeSpec schemas
-│   │   ├── engine/                # Pure brewing math, water/mash calc, allocator
-│   │   ├── importers/             # Brewfather API/JSON, AHA parser, BeerXML/BeerJSON
-│   │   ├── routers/               # FastAPI route modules
-│   │   └── data/                  # Seed defaults (BrewZilla 65L, standard malt °L lookup table)
-│   └── tests/                     # pytest unit & integration suite
-└── frontend/                      # React 19 + TypeScript + Vite + Tailwind PWA
+│   │   ├── db.py                  # SQLite WAL engine, defaults seeding & idempotent profile backfill
+│   │   ├── schemas.py             # Pydantic v2 request/response, RecipeSpec, WaterEquationsSettings
+│   │   ├── mcp_server.py          # Carson MCP server ('carson', read-only default, --allow-writes gate)
+│   │   ├── engine/                # brewing.py (math + water/mash), converter.py (Antigravity + fallback), units.py
+│   │   ├── importers/             # brewfather.py, aha.py, suppliers.py, vendor_search.py, malt_lookup.py
+│   │   └── routers/               # dashboard.py, equipment.py, inventory.py, library.py, recipes.py, settings.py
+│   └── tests/                     # 27-test pytest unit & integration suite
+└── frontend/                      # React + TypeScript + Vite + Tailwind PWA
 ```
 
-### 10.2 Mini PC Deployment & Backup
-* **Runtime Footprint:** ~60–100 MB RAM, near-zero idle CPU—runs effortlessly on the same dedicated mini PC hosting Gotabot and Home Assistant.
-* **Persistence:** Single mounted volume `/data/carson.db`.
-* **HTTPS for PWA & Wake Lock:** Screen Wake Lock and PWA installation require a secure context (`https://` or `localhost`). On the local LAN, expose Carson behind Caddy / Traefik / Tailscale HTTPS (e.g., `https://carson.local` or `https://carson.<tailnet>.ts.net`).
-* **Automated Backups:** Daily cron/timer runs `sqlite3 /data/carson.db ".backup '/data/backups/carson-$(date +%F).db'"` with 30-day retention, plus one-click download in Settings.
+### 10.2 Deployment, Operations & Backup
+* **Live Service:** Runs natively via macOS `launchd` (`com.skullcreak.carson`) on port **`8085`** (`CARSON_PORT=8085`), reverse-proxied behind **Caddy** with Let's Encrypt HTTPS at **`https://carson.treehouse.gotabot.ai/`** (host `192.168.1.118`).
+* **Auto-Updater:** `scripts/carson-update.sh` pulls `origin/main`, syncs Python dependencies with `uv`, rebuilds `frontend/dist`, restarts `com.skullcreak.carson`, and verifies `GET /api/v1/health`.
+* **Persistence & Backups:** Single SQLite WAL database (`data/carson.db`) plus one-click online snapshot download (`GET /api/v1/backup/download`) in Settings.
 
-### 10.3 Phase 3 Integration Hooks (Gotabot & Home Assistant)
-* **Telemetry Ingestion Endpoint:** `POST /api/v1/telemetry/{vessel_code}` accepts `{ gravity_sg, temperature_c, source }` from Home Assistant automations, TiltBridge, or RAPT Pill webhooks and attaches the reading automatically to whichever active batch currently occupies `vessel_code`.
-* **Gotabot MCP Compatibility:** Because Carson's core domain logic lives in clean Python services backed by REST/SQLite, adding a lightweight read-only Carson MCP server (or Gotabot tool) later requires zero refactoring—enabling voice/Signal queries like *"What's currently on tap?"* or *"Order missing ingredients for Saturday's brew."*
+### 10.3 MCP Server & Phase 3 Integration Hooks (Gotabot & Home Assistant)
+* **Carson MCP Server (`backend/carson/mcp_server.py`, server name `carson`):** Implemented stdio MCP server exposing workflow tools (`get_brewery_overview`, `search_inventory`, `search_recipe_library`, `list_my_recipes`, `calculate_recipe_metrics`, `check_recipe_inventory_conversion`, plus write tools gated behind `--allow-writes` / `CARSON_MCP_ALLOW_WRITES=1`). Shares the exact same `water_equations` settings, alphabetical sorting, and Antigravity Lovibond conversion engine as the REST API.
+* **Telemetry Ingestion Endpoint (Phase 3):** Planned `POST /api/v1/telemetry/{vessel_code}` to accept `{ gravity_sg, temperature_c, source }` from Home Assistant automations, TiltBridge, or RAPT Pill webhooks.

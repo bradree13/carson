@@ -2,9 +2,9 @@
 
 **Project:** Carson (Big Trees Brewing Management System)  
 **Repository:** `skullcreak/carson`  
-**Version:** 1.3  
-**Date:** December 20, 2026  
-**Status:** Draft — Ready for Review
+**Version:** 1.4  
+**Date:** December 21, 2026  
+**Status:** Active — Phase 1 Implemented & Live (`https://carson.treehouse.gotabot.ai/`)
 
 ---
 
@@ -51,9 +51,9 @@ The Library is the immutable/archival catalog of candidate recipes imported from
 |---|---|---|
 | **LIB-01** | **Brewfather Import (API & File):** Support importing recipes directly via Brewfather API credentials (bulk sync of all existing recipes) AND via uploaded Brewfather `.json`, BeerXML (`.xml`), or BeerJSON (`.json`) files. | P0 |
 | **LIB-02** | **American Homebrewers Association (AHA) Import:** Support importing recipes by pasting an AHA recipe URL (`homebrewersassociation.org/...`) or uploading saved AHA recipe HTML/BeerXML. Parse recipe name, style, batch size, fermentables, hops, yeast, misc, mash/boil instructions, and notes into a structured preview modal for user verification before saving. | P0 |
-| **LIB-03** | **Search & Filtering:** Search Library recipes by title, author, BJCP style, source (`Brewfather`, `AHA`, `BeerXML`, `Manual`), tags, or ingredient name. Filter by style category, ABV/IBU/SRM ranges, and "Already in My Recipes" status. | P0 |
-| **LIB-04** | **Read-Only Reference View:** Display full recipe specs (OG, FG, ABV, IBU, Color in SRM, Mash/Boil/Fermentation parameters, Ingredients, Source URL, and Notes) cleanly without accidental edits. | P0 |
-| **LIB-05** | **Antigravity-Powered Promote to Recipes ("Select to Brew"):** Library recipes retain freeform text descriptions for malt names, hop varieties, and yeast names. When selecting a Library recipe to add to **My Recipes**, Carson invokes **Antigravity (`agy`)** to convert each ingredient into a matching item from your vendor-backed **Inventory**. When an ingredient is missing from Inventory, the agent recommends a **close substitute already in Inventory** AND searches **MoreBeer, Williams Brewing, and Great Fermentations** to recommend a vendor product link that can be added to Inventory in one click (as a link-only entry with `Qty = 0` and blank location). | P0 |
+| **LIB-03** | **Alphabetical Sorting, Search & Filtering:** Sort Library recipes case-insensitively alphabetically by name (`A–Z`). Search by title, author, BJCP style, source (`Brewfather`, `AHA`, `BeerXML`, `BeerJSON`, `Manual`), tags, or ingredient name; display BJCP style code badges on library cards. | P0 |
+| **LIB-04** | **Complete Read-Only Reference View:** Display full recipe specs cleanly without accidental edits: **BJCP Style** (style code, name, category, and recipe-vs-target range checks for OG, FG, ABV, IBU, SRM—without redundant BJCP header/guide chrome), **Fermentables** (with Lovibond `°L`), **Hops**, **Yeast**, **Misc Ingredients** (preserving display units such as `g`, `ml`, `oz`, `tsp`, `items`, `pkg` plus minute/day timing), **Mash Profile** (profile name + each step's temperature & minutes), **Fermentation Profile** (profile name + each step's temperature & days), **Water Profile** (target/source name, 6-ion ppm grid `Ca²⁺/Mg²⁺/Na⁺/Cl⁻/SO₄²⁻/HCO₃⁻`, mash pH, water pH, `SO₄:Cl` ratio), Source URL, and Notes. Existing imported recipes are automatically hydrated from stored `raw_import_payload`. | P0 |
+| **LIB-05** | **Antigravity-Powered Promote to Recipes ("Select to Brew"):** Library recipes retain freeform text descriptions for malt names, hop varieties, and yeast names. When selecting a Library recipe to add to **My Recipes**, Carson invokes **Antigravity (`agy`)** to convert each ingredient into a matching item from your vendor-backed **Inventory**. For grains/fermentables, the conversion prompt, API payload, and review UI surface **Lovibond (`°L`) ratings for both the recipe grain and every suggested grain** (matched inventory item, recommended inventory substitute, inventory dropdown options, and live vendor search candidates). When missing from Inventory, the agent recommends a close substitute AND searches the priority-ranked Approved Vendors to recommend verified vendor product links addable in one click (`Qty = 0`, blank location). | P0 |
 | **LIB-06** | **Deduplication & Re-Import:** Detect duplicate Brewfather IDs or AHA URLs during import and let the user skip, overwrite, or save as a new revision. | P1 |
 
 ---
@@ -64,11 +64,12 @@ The Library is the immutable/archival catalog of candidate recipes imported from
 
 | ID | Requirement | Priority |
 |---|---|---|
-| **REC-01** | **Curated Brew List:** Maintain a clean list of selected recipes with status tags (e.g., `House Regular`, `Queued`, `Seasonal`, `Archived`), rating, brew count, and last-brewed date. | P0 |
-| **REC-02** | **Full Recipe Editor:** Allow editing name, style, target batch size, equipment profile, fermentables (amount, Lovibond `°L`, potential/yield), hops (amount, AA%, use stage, time, temp), yeast, misc additions, mash profile (mash temp, duration, mash-out temp), and fermentation profile. | P0 |
-| **REC-03** | **Real-Time Brewing Calculations:** Automatically calculate and update **OG**, **FG**, **ABV**, **IBU** (Tinseth default), **Color (SRM)** from ingredient **Lovibond (`°L`)**, **BU:GU Ratio**, and **Pre-Boil Gravity** as ingredients or batch sizes change. | P0 |
-| **REC-04** | **Equipment Scaling:** Scale a recipe to a different target batch volume or equipment efficiency (e.g., scaling an AHA 5-gallon extract/all-grain recipe to a BrewZilla 65L 5.5-gal or 10-gal profile). | P0 |
-| **REC-05** | **Quick Stock Readiness Indicator:** Display a visual badge on each recipe card/row indicating current inventory readiness (e.g., `In Stock`, `Substitutions Needed`, `Missing 2 Items`). | P1 |
+| **REC-01** | **Curated Alphabetical Brew List:** Maintain a clean list of selected recipes sorted case-insensitively alphabetically by name (`A–Z`) with BJCP style code badges, status tags (`Active`, `House Regular`, `Seasonal`, `Archived`), and stock readiness summaries. | P0 |
+| **REC-01b** | **Unified Recipe Detail View (`/recipes/:id`):** Clicking a recipe opens a clean detail view matching the exact format and styling of the Recipe Library (Style & target ranges, Fermentables, Hops, Yeast, Misc Ingredients, Mash Profile, Fermentation Profile, Water Profile), enhanced for brew-day operations with:<br>• **Clickable Vendor Links:** Every ingredient linked to Inventory renders as a clickable external link straight to the vendor's product page.<br>• **Storage Locations:** Every ingredient displays its live Inventory storage location badge (`MapPin`) or `No location`.<br>• **Interactive Stock Quantity Toggle:** Clicking the `X/Y in stock` badge reveals each ingredient's current inventory quantity in parentheses to the right of the recipe quantity—**green** when stock covers total recipe demand (summing repeated additions) or **red** when short; clicking again hides stock quantities.<br>• **Editable Notes Section:** Always-visible **Notes** box at the end of the recipe with inline save. | P0 |
+| **REC-02** | **Full Recipe Editor (`/recipes/:id/edit` & `/recipes/new`):** Allow editing name, style, target batch size, equipment profile, status, fermentables, hop schedule, yeast, mash steps, and notes, with explicit **column titles** above every input column (Fermentables, Hop Schedule, Yeast, Mash Targets) and a clean full-width metadata section (no redundant volume-scaling card inside the editor). | P0 |
+| **REC-03** | **Real-Time Brewing Calculations:** Automatically calculate and update **OG**, **FG**, **ABV**, **IBU** (Tinseth default), **Color (SRM)** from ingredient **Lovibond (`°L`)**, **BU:GU Ratio**, **Pre-Boil Gravity**, and **Strike/Sparge Water & Strike Temp** (driven by Settings water equations) as ingredients or batch sizes change. | P0 |
+| **REC-04** | **Equipment Scaling:** Scale a recipe to a different target batch volume or equipment efficiency directly from the Recipe Detail header bar or API. | P0 |
+| **REC-05** | **Quick Stock Readiness Indicator:** Display a visual badge on each recipe card and a clickable toggle badge on the Recipe Detail page showing current inventory readiness (`X/Y in stock`). | P1 |
 | **REC-06** | **Schedule as Batch:** One-click action from any Recipe to schedule a new Batch on the Brew Schedule. | P0 |
 | **REC-07** | **Export:** Export any recipe back to BeerXML or BeerJSON for portability. | P2 |
 
@@ -81,7 +82,7 @@ Inventory tracks physical stock across four distinct categories: **Fermentables*
 | ID | Requirement | Priority |
 |---|---|---|
 | **INV-01** | **Four Ingredient Categories:** Manage inventory with dedicated views/tabs for `Fermentables`, `Hops`, `Yeast`, and `Miscellaneous`, plus an `All` unified search view. | P0 |
-| **INV-01b** | **Dynamic Approved Vendor Source of Truth:** Inventory items may ONLY be sourced from vendors in the user's configurable **Approved Vendors** list (preloaded with **1. MoreBeer**, **2. Williams Brewing**, **3. Great Fermentations**; users can add, delete, and set vendor priority at any time). The ingredient name (malt name, hop variety, or yeast name) and brewing characteristics come strictly from the vendor website (refreshable on demand). Users edit **Quantity on Hand** and a freeform **Storage Location** string. Adding a new ingredient can be **link-only** (`quantity = 0`, blank location). | P0 |
+| **INV-01b** | **Dynamic Approved Vendor Source of Truth & Editable Display Name:** Inventory items may ONLY be sourced from vendors in the user's configurable **Approved Vendors** list (preloaded with **1. MoreBeer**, **2. Williams Brewing**, **3. Great Fermentations**; users can add, delete, and set vendor priority at any time). Technical specs (**Lovibond `°L`**, AA%, attenuation) and the **Vendor Website Link** remain locked to the vendor website (refreshable on demand). In **Edit Stock**, users can edit **Ingredient Name**, **Quantity on Hand**, freeform **Storage Location**, and **Notes**. Renaming an ingredient automatically propagates the updated name across all matching ingredients in **My Recipes** (and preserves the prior normalized name as an alias). Adding a new ingredient can be **link-only** (`quantity = 0`, blank location). | P0 |
 | **INV-02** | **Mandatory Core & Supplier Fields:** Every inventory item MUST store: **Ingredient Name**, **Manufacturer / Brand** (e.g., `Briess`, `Artisan Hops`, `Fermentis`), **Quantity on Hand + Unit**, **Color in Lovibond (`°L`)** (for fermentables; optional/N/A for other categories), **Storage Location** (free text with autocomplete from managed location presets, e.g., `Grain Bin 1`, `Freezer Shelf B`, `Fridge Door`), **Preferred Vendor / Supplier Name**, **Canonical Supplier Product URL** (auto-stripped of search tracking params, clickable to open vendor page directly), **Supplier SKU**, available **Pack Sizes & Pricing** (e.g., `1 lb / 3 lb / 5 lb / 10 lb / 50 lb`), **Technical Data Sheet URL** (optional PDF link), and **Flavor / Usage Notes**. | P0 |
 | **INV-03** | **Rich Category-Specific Brewing Specs (Supplier-Aligned):**<br>• **Fermentables / Malts:** Color in **Lovibond (`°L`)** (e.g., `1.8°L`), Maltster/Brand, Type (`Base`, `Crystal/Caramel`, `Roasted`, `Adjunct`, `Sugar`, `Extract`), **Milled vs. Unmilled** status, Yield/Potential (`PPG`/`%`), Diastatic Power, Max Usage %.<br>• **Hops:** Form (`Pellet`, `Whole`, `Cryo`), **Alpha Acid (`AA%`)** (both lot actual `AA%` for IBU math AND typical cultivar range, e.g., `2.0–5.5%`), **Beta Acid (`%`)**, **Alpha-Beta Ratio**, **Cohumulone (`% of AA`)**, **Total Oils (`mL/100g`)**, **Similar Hop Varieties / Substitutes** (e.g., `Liberty, German Tradition, Ultra` — powers automatic batch substitution!), Crop Year.<br>• **Yeast:** Brand/Lab (`Fermentis`), Strain Code (`US-05`), Form (`Dry`, `Liquid`, `Slurry`), Pack Weight (e.g., `11.5 g`), **Attenuation Range & Typical (`78–82%`)**, **Sedimentation / Flocculation (`Low`/`Medium`/`High`)**, **Alcohol Tolerance (`9–11% ABV`)**, **Optimum Fermentation Temp Range (`64–78°F`)**, and Rehydration/Pitching Notes.<br>• **Miscellaneous:** Type (`Water Agent`, `Fining`, `Spice`, `Flavor`, `Other`) and default use stage (`Mash`, `Boil`, `Primary`, `Secondary`, `Kegging`). | P0 |
 | **INV-04** | **Brewfather Inventory Import:** Support one-time or periodic import of existing inventory from Brewfather API/JSON, mapping metric stock quantities into Carson and prompting the user to enrich items with Location and Supplier URL. | P0 |
@@ -153,10 +154,11 @@ The **Batches** module manages the complete lifecycle of every brew across **six
 
 | ID | Requirement | Priority |
 |---|---|---|
-| **EQP-01** | **Equipment Profiles:** Manage brewhouse profiles (default pre-configured for **BrewZilla / RoboBrew 65L**: boil-off rate, trub/chiller loss, mash tun deadspace, grain absorption rate, brewhouse efficiency, mash efficiency). | P0 |
+| **EQP-01** | **Equipment Profiles:** Manage brewhouse profiles (single pre-seeded default for **BrewZilla / RoboBrew 65L (10 gal)**: boil-off rate, trub/chiller loss, mash tun deadspace, grain absorption rate, water-to-grist ratio, brewhouse efficiency, mash efficiency). | P0 |
 | **EQP-02** | **Vessel Registry (Fermenters & Kegs):** Manage named/ID'd Fermenters (e.g., `FV-1`, `FV-2`, capacity, type) and Kegs (e.g., `KEG-01`..`KEG-08`, capacity e.g. `5 gal Corny`) with live availability status (`Available`, `In Use`, `Cleaning/Maintenance`). | P0 |
-| **EQP-03** | **Storage Locations & Preferred Vendors:** Manage reusable Storage Locations (with Prep walk-order) and a configurable, priority-ranked **Approved Vendor List** (add, delete, and reorder priority `#1..#N`). Preloaded with **1. MoreBeer** (`https://morebeer.com`), **2. Williams Brewing** (`https://www.williamsbrewing.com`), and **3. Great Fermentations** (`https://www.greatfermentations.com/`). This dynamic list governs Inventory URL validation, live vendor search, and Antigravity recipe conversion. | P0 |
-| **EQP-04** | **Display Unit Preferences:** Global toggle between US Imperial (`lb/oz`, `gal`, `°F`, `°L`) and Metric (`kg/g`, `L`, `°C`, `EBC`), with per-category overrides (e.g., weigh hops in grams while weighing grain in pounds!). | P0 |
+| **EQP-03** | **Preferred Vendors:** Manage a configurable, priority-ranked **Approved Vendor List** (add, delete, and reorder priority `#1..#N`). Preloaded with **1. MoreBeer** (`https://morebeer.com`), **2. Williams Brewing** (`https://www.williamsbrewing.com`), and **3. Great Fermentations** (`https://www.greatfermentations.com/`). This dynamic list governs Inventory URL validation, live vendor search, and Antigravity recipe conversion. Storage locations are entered as flexible freeform strings per inventory item. | P0 |
+| **EQP-04** | **Display Unit Preferences:** Global toggle between US Imperial (`lb/oz` with exact 16 oz → 1 lb rollover, `gal`, `°F`, `°L`) and Metric (`kg/g`, `L`, `°C`, `EBC`), with per-category overrides (e.g., weigh hops in grams while weighing grain in pounds). | P0 |
+| **EQP-05** | **Configurable Water Calculation Equations:** Display the 7 live brewing water equations (Post-Boil, Pre-Boil, Grain Absorption, Total Water, Strike Water, Sparge Water, and Palmer Strike Temp) in **Settings** with unit-aware editable inputs (Trub/Chiller Loss, Boil-Off Rate, Grain Absorption, Water-to-Grist, Mash Tun Deadspace, Room Grain Temp, Default Sparge Temp, Palmer Strike Constant, No-Sparge toggle) and a **Reset Defaults** action. Saved adjustments immediately govern recipe water calculations across the web app and MCP server. | P0 |
 
 ---
 
@@ -192,16 +194,13 @@ Carson is designed as a **Responsive Progressive Web App (PWA)** with a single c
 
 ```text
 /                                  Dashboard (Active Fermenters, Active Kegs, Next Brews, Order Summary)
-├── /library                       Library Catalog (Search, Filter, Source Badges)
-│   ├── /library/import            Import Wizard (Brewfather API / File Upload / AHA URL)
-│   └── /library/:id               Library Recipe Detail (Read-only + "Add to My Recipes" CTA)
-├── /recipes                       My Selected Recipes (Cards/Table + Stock Readiness Badges)
-│   ├── /recipes/new               Create Custom Recipe
-│   └── /recipes/:id               Recipe Detail & Live Editor (Scaling, Specs, "Schedule Batch" CTA)
-├── /inventory                     Inventory Manager (Tabs: Fermentables | Hops | Yeast | Misc | Locations)
-│   ├── /inventory/new             Add Ingredient Form (Name, °L, Location, Supplier URL, Qty)
-│   ├── /inventory/:id             Ingredient Detail, Edit & Transaction Ledger
-│   └── /inventory/import          Brewfather Inventory Importer
+├── /library                       Library Catalog (A–Z Sorted, Search, Source Filter, Detail Modal, Antigravity Convert)
+├── /recipes                       My Selected Recipes (A–Z Sorted, BJCP Badges, Stock Readiness Badges)
+│   ├── /recipes/new               Create Custom Recipe (Column-Titled Editor)
+│   ├── /recipes/:id               Recipe Detail (Library-Style View + Vendor Links, Locations, Stock Toggle, Scale, Editable Notes)
+│   └── /recipes/:id/edit          Recipe Editor (Column-Titled Fermentables, Hop Schedule, Yeast, Mash Targets)
+├── /inventory                     Inventory Manager (Tabs: Fermentables | Hops | Yeast | Misc, Vendor Search/URL Add, Edit Stock + Name Rename)
+│   └── /inventory/:id             Ingredient Detail (Locked Specs & Vendor Link, Editable Name/Stock/Location, 1.5" QR Print, Ledger)
 ├── /batches                       Batches Hub (Active Pipeline, Schedule Calendar, Combined Order List, History)
 │   └── /batches/:id               Batch Workspace (Sticky Stage Stepper):
 │       ├── ?tab=recipe            1. Brewing Recipe & Inventory Mapping / Substitutions
@@ -210,8 +209,8 @@ Carson is designed as a **Responsive Progressive Web App (PWA)** with a single c
 │       ├── ?tab=brewday           4. Brew Day Guide (Water, Mash, Mash-Out, Hop Timers, Actuals)
 │       ├── ?tab=fermentation      5. Fermentation Tracker (Fermenter ID, Start Date, Temps, Readings)
 │       └── ?tab=serving           6. Serving & Kegging (Keg ID, Kegged Date, FG/ABV, Mark Kicked)
-├── /equipment                     Equipment Profiles, Fermenter Registry, Keg Registry, Locations & Vendors
-└── /settings                      Units (US/Metric/Hybrid), Brewfather Credentials, SQLite Backup/Export
+├── /equipment                     Equipment Profiles (BrewZilla 65L), Fermenter Registry, Keg Registry & Approved Vendors
+└── /settings                      Units (US/Metric/Hybrid), Water Calculation Equations, Brewfather Credentials, SQLite Backup/Export
 ```
 
 ### 4.3 Mobile & Laptop Ergonomic Layouts (Key Screens)
@@ -294,12 +293,13 @@ Carson is designed as a **Responsive Progressive Web App (PWA)** with a single c
 
 ## 6. Phased Delivery Roadmap
 
-### Phase 1 — Core Foundation & Data Migration (MVP)
-* FastAPI + SQLite + React/Tailwind responsive PWA scaffold.
-* Equipment Profile (BrewZilla 65L default), Fermenter Registry, Keg Registry, Unit Preferences (US/Metric/Hybrid).
-* **Inventory** full CRUD (Name, Lovibond `°L`, Location, Supplier URL, Specs, Ledger) + Brewfather Inventory import.
-* **Library** + Brewfather API/JSON/BeerXML import + **AHA URL/HTML importer**.
-* **Recipes** promotion from Library, full editor, and real-time brewing math engine.
+### Phase 1 — Core Foundation & Data Migration (MVP — Delivered)
+* FastAPI + SQLite + React/Tailwind responsive PWA deployed on port `8085` via `launchd` behind Caddy HTTPS (`https://carson.treehouse.gotabot.ai/`).
+* Equipment Profile (BrewZilla 65L 10 gal default), Fermenter Registry, Keg Registry, Dynamic Approved Vendors, Unit Preferences (US/Metric/Hybrid), and configurable **Water Calculation Equations** in Settings.
+* **Inventory** vendor-sourced management (editable Name with recipe propagation, locked Lovibond `°L` & Vendor URL, freeform Location, Specs, Ledger, printable 1.5"×1.5" QR labels) + Brewfather Inventory import.
+* **Library** (A–Z sorted, full BJCP Style / Mash / Fermentation / Misc / Water profiles + backfill) + Brewfather API/JSON/BeerXML/BeerJSON & **AHA** importers + **Antigravity (`agy`)** conversion with Lovibond ratings for recipe & suggested grains.
+* **My Recipes** (A–Z sorted, unified Library-style detail view with clickable vendor links, locations, clickable stock quantity toggle, inline editable Notes, and column-titled Recipe Editor) + real-time brewing math engine.
+* **Carson MCP Server (`carson`)** with workflow tools and read-only default (`--allow-writes` gate) registered for Gotabot/Antigravity.
 
 ### Phase 2 — Full Batch Operations & Brew Day Execution
 * **Brew Schedule** (Calendar + Agenda view) & Batch creation/snapshotting.
