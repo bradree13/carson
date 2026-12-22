@@ -53,14 +53,15 @@ export function formatMass(grams: number, category: string, prefs: UnitPrefs = D
   if (prefs.unit_system === 'metric') {
     return grams >= 1000 ? `${(grams / 1000).toFixed(2)} kg` : `${grams.toFixed(0)} g`;
   }
-  const lb = gToLb(grams);
-  if (lb >= 1) {
-    const wholeLb = Math.floor(lb);
-    const remOz = (lb - wholeLb) * 16;
+  const totalOz = gToOz(grams);
+  const roundedTenthsOz = Math.round(totalOz * 10) / 10;
+  if (roundedTenthsOz >= 16) {
+    const wholeLb = Math.floor(roundedTenthsOz / 16);
+    const remOz = Math.round((roundedTenthsOz - wholeLb * 16) * 10) / 10;
     if (remOz < 0.05) return `${wholeLb} lb`;
     return `${wholeLb} lb ${remOz.toFixed(1)} oz`;
   }
-  return `${gToOz(grams).toFixed(2)} oz`;
+  return `${totalOz.toFixed(2)} oz`;
 }
 
 export function formatQuantity(
