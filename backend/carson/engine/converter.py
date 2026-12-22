@@ -10,6 +10,7 @@ from typing import Any, Literal, Sequence
 from pydantic import BaseModel, Field
 
 from carson.engine.units import normalize_ingredient_name
+from carson.importers.malt_lookup import extract_lovibond_from_text
 from carson.importers.suppliers import (
     DEFAULT_APPROVED_VENDORS,
     detect_supplier_name,
@@ -22,15 +23,19 @@ class IngredientConversionItem(BaseModel):
     index: int
     category: Literal["fermentable", "hop", "yeast", "misc"]
     recipe_name: str
+    recipe_color_lovibond: float | None = None
     amount_display: str = ""
     match_status: Literal["exact_inventory", "close_inventory_match", "no_inventory_match"]
     matched_inventory_id: str | None = None
     matched_inventory_name: str | None = None
+    matched_inventory_color_lovibond: float | None = None
     recommended_inventory_id: str | None = None
     recommended_inventory_name: str | None = None
+    recommended_inventory_color_lovibond: float | None = None
     recommended_vendor_url: str | None = None
     recommended_vendor_name: str | None = None
     recommended_vendor_title: str | None = None
+    recommended_vendor_color_lovibond: float | None = None
     vendor_candidates: list[VendorSearchHit] = Field(default_factory=list)
     reasoning: str = ""
 
@@ -84,6 +89,13 @@ def _score_inventory_candidate(
     i_norm = inv["normalized_name"]
 
     if r_norm == i_norm or r_norm in i_norm or i_norm in r_norm:
+        if cat == "fermentable":
+            r_lov = recipe_ing.get("color_lovibond")
+            i_lov = inv.get("color_lovibond")
+            if r_lov is not None and i_lov is not None:
+                return (1.0, f"Exact match with inventory item '{inv['name']}' ({i_lov}°L vs {r_lov}°L target).")
+            if i_lov is not None:
+                return (1.0, f"Exact match with inventory item '{inv['name']}' ({i_lov}°L).")
         return (1.0, f"Exact match with inventory item '{inv['name']}'.")
 
     r_tok = _tokens(r_name)
@@ -139,16 +151,22 @@ def _heuristic_convert(
                 best_inv = cand
                 best_reason = rsn
 
+        recipe_lov = ing.get("color_lovibond") if cat == "fermentable" else None
+        top_hit_lov = top_hit.color_lovibond if (top_hit and cat == "fermentable") else None
+        top_hit_lov_str = f" ({top_hit_lov}°L)" if top_hit_lov is not None else ""
+
         if best_inv and best_score >= 0.95:
             results.append(
                 IngredientConversionItem(
                     index=ing["index"],
                     category=cat,
                     recipe_name=ing["name"],
+                    recipe_color_lovibond=recipe_lov,
                     amount_display=ing["amount_display"],
                     match_status="exact_inventory",
                     matched_inventory_id=best_inv["id"],
                     matched_inventory_name=best_inv["name"],
+                    matched_inventory_color_lovibond=best_inv.get("color_lovibond") if cat == "fermentable" else None,
                     vendor_candidates=hits,
                     reasoning=best_reason,
                 )
@@ -159,15 +177,22 @@ def _heuristic_convert(
                     index=ing["index"],
                     category=cat,
                     recipe_name=ing["name"],
+                    recipe_color_lovibond=recipe_lov,
                     amount_display=ing["amount_display"],
                     match_status="close_inventory_match",
                     recommended_inventory_id=best_inv["id"],
                     recommended_inventory_name=best_inv["name"],
+                    recommended_inventory_color_lovibond=best_inv.get("color_lovibond") if cat == "fermentable" else None,
                     recommended_vendor_url=top_hit.url if top_hit else None,
                     recommended_vendor_name=top_hit.vendor_name if top_hit else None,
                     recommended_vendor_title=top_hit.title if top_hit else None,
+                    recommended_vendor_color_lovibond=top_hit_lov,
                     vendor_candidates=hits,
-                    reasoning=f"{best_reason} Or add '{top_hit.title}' from {top_hit.vendor_name}." if top_hit else best_reason,
+                    reasoning=(
+                        f"{best_reason} Or add '{top_hit.title}'{top_hit_lov_str} from {top_hit.vendor_name}."
+                        if top_hit
+                        else best_reason
+                    ),
                 )
             )
         else:
@@ -176,14 +201,16 @@ def _heuristic_convert(
                     index=ing["index"],
                     category=cat,
                     recipe_name=ing["name"],
+                    recipe_color_lovibond=recipe_lov,
                     amount_display=ing["amount_display"],
                     match_status="no_inventory_match",
                     recommended_vendor_url=top_hit.url if top_hit else None,
                     recommended_vendor_name=top_hit.vendor_name if top_hit else None,
                     recommended_vendor_title=top_hit.title if top_hit else None,
+                    recommended_vendor_color_lovibond=top_hit_lov,
                     vendor_candidates=hits,
                     reasoning=(
-                        f"Not found in inventory. Recommended vendor item: {top_hit.title} ({top_hit.vendor_name})."
+                        f"Not found in inventory. Recommended vendor item: {top_hit.title}{top_hit_lov_str} ({top_hit.vendor_name})."
                         if top_hit
                         else f"Not found in inventory. Search approved vendors ({vendor_names_label}) to add."
                     ),
@@ -280,12 +307,15 @@ async def convert_library_recipe_ingredients(
 
     flat: list[dict[str, Any]] = []
     for idx, f in enumerate(recipe_spec.get("fermentables") or []):
+        raw_lov = f.get("color_lovibond")
+        f_name = f.get("name", "")
+        color_lov = float(raw_lov) if raw_lov is not None else extract_lovibond_from_text(f_name)
         flat.append({
             "key": f"fermentable:{idx}",
             "index": idx,
             "category": "fermentable",
-            "name": f.get("name", ""),
-            "color_lovibond": f.get("color_lovibond"),
+            "name": f_name,
+            "color_lovibond": color_lov,
             "amount_display": f"{round(float(f.get('amount_g') or 0) / 453.59237, 2)} lb",
         })
     for idx, h in enumerate(recipe_spec.get("hops") or []):
@@ -312,7 +342,7 @@ async def convert_library_recipe_ingredients(
             "index": idx,
             "category": "misc",
             "name": m.get("name", ""),
-            "amount_display": str(m.get("amount", "")),
+            "amount_display": f"{m.get('amount', '')} {m.get('unit')}".strip() if m.get("unit") else str(m.get("amount", "")),
         })
 
     inv_exact_keys = {(i["category"], i["normalized_name"]) for i in inventory_items}
@@ -353,7 +383,17 @@ async def convert_library_recipe_ingredients(
         for i in inventory_items
     ]
     compact_vendor_hits = {
-        k: [{"vendor": h.vendor_name, "priority": h.priority_rank, "title": h.title, "url": h.url, "price": h.price_usd} for h in v]
+        k: [
+            {
+                "vendor": h.vendor_name,
+                "priority": h.priority_rank,
+                "title": h.title,
+                "url": h.url,
+                "price": h.price_usd,
+                **({"color_lovibond": h.color_lovibond} if h.color_lovibond is not None else {}),
+            }
+            for h in v
+        ]
         for k, v in vendor_hits_by_key.items()
     }
 
@@ -364,7 +404,8 @@ async def convert_library_recipe_ingredients(
         "1. If an exact or equivalent brand/cultivar exists in Inventory, set match_status='exact_inventory' and matched_inventory_id.\n"
         f"2. If NOT in Inventory, recommend the closest brewing substitute from Inventory in recommended_inventory_id (setting match_status='close_inventory_match'; otherwise 'no_inventory_match') AND select the best product URL from vendor_search_results for recommended_vendor_url, strictly preferring approved vendor priority: {vendor_priority_str}.\n"
         "3. ONLY use inventory IDs present in current_inventory and ONLY use URLs present in vendor_search_results.\n"
-        "4. Return JSON strictly matching the schema.\n\n"
+        "4. For fermentables/grains, match Lovibond color ratings closely and mention the Lovibond (°L) rating for both the recipe grain and the suggested grain in reasoning.\n"
+        "5. Return JSON strictly matching the schema.\n\n"
         f"Recipe: {recipe_name}\n"
         f"recipe_ingredients: {json.dumps(flat)}\n"
         f"current_inventory: {json.dumps(compact_inventory)}\n"
@@ -410,20 +451,27 @@ async def convert_library_recipe_ingredients(
             if status == "exact_inventory" and not matched_id:
                 status = "close_inventory_match" if rec_inv_id else "no_inventory_match"
 
+            is_ferm = ing["category"] == "fermentable"
             merged.append(
                 IngredientConversionItem(
                     index=ing["index"],
                     category=ing["category"],
                     recipe_name=ing["name"],
+                    recipe_color_lovibond=ing.get("color_lovibond") if is_ferm else None,
                     amount_display=ing["amount_display"],
                     match_status=status,
                     matched_inventory_id=matched_id,
                     matched_inventory_name=inv_by_id[matched_id]["name"] if matched_id else None,
+                    matched_inventory_color_lovibond=inv_by_id[matched_id].get("color_lovibond") if (matched_id and is_ferm) else None,
                     recommended_inventory_id=rec_inv_id,
                     recommended_inventory_name=inv_by_id[rec_inv_id]["name"] if rec_inv_id else None,
+                    recommended_inventory_color_lovibond=inv_by_id[rec_inv_id].get("color_lovibond") if (rec_inv_id and is_ferm) else None,
                     recommended_vendor_url=valid_v_url,
                     recommended_vendor_name=hit_meta.vendor_name if hit_meta else (detect_supplier_name(valid_v_url, vendors) if valid_v_url else None),
                     recommended_vendor_title=hit_meta.title if hit_meta else fb.recommended_vendor_title,
+                    recommended_vendor_color_lovibond=(
+                        hit_meta.color_lovibond if hit_meta else fb.recommended_vendor_color_lovibond
+                    ) if is_ferm else None,
                     vendor_candidates=vendor_hits_by_key.get(k, []),
                     reasoning=str(c.get("reasoning") or fb.reasoning),
                 )

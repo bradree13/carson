@@ -22,8 +22,9 @@ import {
   LibraryRecipe,
   RecipeConversionPreview,
 } from '../api/client';
+import { RecipeDetailContent } from '../components/RecipeDetailContent';
 import { SrmSwatch } from '../components/SrmSwatch';
-import { DEFAULT_UNITS, formatLovibond, formatMass, formatTemp, formatVolume } from '../lib/units';
+import { DEFAULT_UNITS, formatLovibond, formatVolume, UnitPrefs } from '../lib/units';
 
 export function LibraryPage() {
   const qc = useQueryClient();
@@ -124,8 +125,16 @@ export function LibraryPage() {
                   <SrmSwatch srm={item.color_srm} />
                   <div className="min-w-0 flex-1">
                     <div className="font-semibold text-slate-100 truncate">{item.name}</div>
-                    <div className="text-xs text-slate-400 truncate">
-                      {item.style_name || 'Unstyled'} {item.author ? `· ${item.author}` : ''}
+                    <div className="text-xs text-slate-400 truncate flex items-center gap-1.5">
+                      {item.recipe_spec.bjcp_style?.code && (
+                        <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 shrink-0">
+                          {item.recipe_spec.bjcp_style.code}
+                        </span>
+                      )}
+                      <span className="truncate">
+                        {item.recipe_spec.bjcp_style?.name || item.style_name || 'Unstyled'}
+                        {item.author ? ` · ${item.author}` : ''}
+                      </span>
                     </div>
                   </div>
                   <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 shrink-0">
@@ -165,16 +174,18 @@ export function LibraryPage() {
       )}
 
       {/* Detail Modal */}
-      {selected && (
+      {selected && (() => {
+        const bjcp = selected.recipe_spec.bjcp_style;
+        return (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-slate-900 border border-slate-700 w-full sm:max-w-2xl max-h-[90vh] rounded-t-2xl sm:rounded-2xl overflow-hidden flex flex-col">
+          <div className="bg-slate-900 border border-slate-700 w-full sm:max-w-3xl max-h-[90vh] rounded-t-2xl sm:rounded-2xl overflow-hidden flex flex-col">
             <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <SrmSwatch srm={selected.color_srm} size="lg" />
                 <div className="min-w-0">
                   <h2 className="font-bold text-lg truncate">{selected.name}</h2>
                   <p className="text-xs text-slate-400 truncate">
-                    {selected.style_name || 'No style'} · {selected.author || 'Unknown'} · {formatVolume(selected.batch_size_ml, prefs)}
+                    {bjcp?.code ? `${bjcp.code} · ` : ''}{bjcp?.name || selected.style_name || 'No style'} · {selected.author || 'Unknown'} · {formatVolume(selected.batch_size_ml, prefs)}
                   </p>
                 </div>
               </div>
@@ -183,54 +194,20 @@ export function LibraryPage() {
               </button>
             </div>
 
-            <div className="p-5 overflow-y-auto space-y-4 text-sm">
-              {selected.source_url && (
-                <a href={selected.source_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-xs text-amber-400 hover:underline">
-                  Source Recipe Link <ExternalLink className="w-3.5 h-3.5" />
-                </a>
-              )}
-
-              <div>
-                <h3 className="text-xs uppercase font-semibold text-slate-400 mb-2">Fermentables</h3>
-                <div className="space-y-1.5">
-                  {selected.recipe_spec.fermentables.map((f, idx) => (
-                    <div key={idx} className="flex justify-between bg-slate-950/60 px-3 py-2 rounded-lg">
-                      <span>{f.name} <span className="text-xs text-slate-400">({formatLovibond(f.color_lovibond, prefs)})</span></span>
-                      <span className="font-mono text-amber-300">{formatMass(f.amount_g, 'fermentable', prefs)}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <h3 className="text-xs uppercase font-semibold text-slate-400 mb-2">Hops</h3>
-                <div className="space-y-1.5">
-                  {selected.recipe_spec.hops.map((h, idx) => (
-                    <div key={idx} className="flex justify-between bg-slate-950/60 px-3 py-2 rounded-lg">
-                      <span>{h.name} <span className="text-xs text-slate-400">({h.alpha_acid_pct}% AA · {h.use} {h.time_min != null ? `${h.time_min}m` : ''})</span></span>
-                      <span className="font-mono text-emerald-300">{formatMass(h.amount_g, 'hop', prefs)}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <h3 className="text-xs uppercase font-semibold text-slate-400 mb-2">Yeast & Process</h3>
-                <div className="space-y-1.5">
-                  {selected.recipe_spec.yeasts.map((y, idx) => (
-                    <div key={idx} className="flex justify-between bg-slate-950/60 px-3 py-2 rounded-lg">
-                      <span>{y.name} <span className="text-xs text-slate-400">({y.attenuation_pct}% att.)</span></span>
-                      <span className="font-mono">{y.amount_count} pkg</span>
-                    </div>
-                  ))}
-                  {selected.recipe_spec.mash_steps.map((m, idx) => (
-                    <div key={`m-${idx}`} className="flex justify-between bg-slate-950/40 px-3 py-1.5 rounded-lg text-xs text-slate-300">
-                      <span>Mash: {m.name}</span>
-                      <span className="font-mono">{formatTemp(m.target_temp_c, prefs)} for {m.duration_min} min</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
+            <div className="p-5 overflow-y-auto">
+              <RecipeDetailContent
+                recipe_spec={selected.recipe_spec}
+                style_name={selected.style_name}
+                style_category={selected.style_category}
+                og={selected.og}
+                fg={selected.fg}
+                abv_pct={selected.abv_pct}
+                ibu={selected.ibu}
+                color_srm={selected.color_srm}
+                source_url={selected.source_url}
+                notes={selected.notes}
+                prefs={prefs}
+              />
             </div>
 
             <div className="px-5 py-3.5 border-t border-slate-800 flex items-center justify-between gap-3">
@@ -253,11 +230,13 @@ export function LibraryPage() {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {convertingRecipe && (
         <AntigravityConvertModal
           recipe={convertingRecipe}
+          prefs={prefs}
           onClose={() => setConvertingRecipe(null)}
         />
       )}
@@ -267,7 +246,7 @@ export function LibraryPage() {
   );
 }
 
-function AntigravityConvertModal({ recipe, onClose }: { recipe: LibraryRecipe; onClose: () => void }) {
+function AntigravityConvertModal({ recipe, prefs, onClose }: { recipe: LibraryRecipe; prefs: UnitPrefs; onClose: () => void }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
 
@@ -402,16 +381,29 @@ function AntigravityConvertModal({ recipe, onClose }: { recipe: LibraryRecipe; o
                   const key = `${it.category}:${it.index}`;
                   const catInv = inventory.filter((x) => x.category === it.category);
                   const chosenId = selectedMap[key] ?? '';
+                  const chosenInv = catInv.find((x) => x.id === chosenId);
+                  const chosenLovibond =
+                    chosenInv?.color_lovibond ??
+                    (chosenId && chosenId === it.matched_inventory_id
+                      ? it.matched_inventory_color_lovibond
+                      : chosenId && chosenId === it.recommended_inventory_id
+                        ? it.recommended_inventory_color_lovibond
+                        : null);
                   const isAdding = addingKey === key;
 
                   return (
                     <div key={key} className="bg-slate-950/80 border border-slate-800 rounded-xl p-3.5 space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300">
                             {it.category}
                           </span>
                           <span className="font-semibold text-slate-100">{it.recipe_name}</span>
+                          {it.category === 'fermentable' && it.recipe_color_lovibond != null && (
+                            <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300">
+                              {formatLovibond(it.recipe_color_lovibond, prefs)}
+                            </span>
+                          )}
                           <span className="text-xs font-mono text-slate-400">({it.amount_display})</span>
                         </div>
                         <span className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${
@@ -433,7 +425,14 @@ function AntigravityConvertModal({ recipe, onClose }: { recipe: LibraryRecipe; o
 
                       {/* Inventory Selector */}
                       <div className="space-y-1">
-                        <label className="block text-[11px] text-slate-400">Map to Inventory Item</label>
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="block text-[11px] text-slate-400">Map to Inventory Item</label>
+                          {it.category === 'fermentable' && chosenLovibond != null && (
+                            <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300">
+                              {formatLovibond(chosenLovibond, prefs)}
+                            </span>
+                          )}
+                        </div>
                         <select
                           value={chosenId}
                           onChange={(e) => setSelectedMap((prev) => ({ ...prev, [key]: e.target.value || null }))}
@@ -442,7 +441,11 @@ function AntigravityConvertModal({ recipe, onClose }: { recipe: LibraryRecipe; o
                           <option value="">— Keep recipe text (unlinked) —</option>
                           {catInv.map((inv) => (
                             <option key={inv.id} value={inv.id}>
-                              {inv.name} [{inv.supplier_name}]
+                              {inv.name}
+                              {inv.category === 'fermentable' && inv.color_lovibond != null
+                                ? ` (${formatLovibond(inv.color_lovibond, prefs)})`
+                                : ''}
+                              {' '}[{inv.supplier_name}]
                               {inv.id === it.recommended_inventory_id ? ' ★ Recommended Close Match' : ''}
                               {inv.quantity === 0 ? ' (Qty 0 - Link only)' : ''}
                             </option>
@@ -461,12 +464,17 @@ function AntigravityConvertModal({ recipe, onClose }: { recipe: LibraryRecipe; o
                             <div className="space-y-1.5">
                               {it.vendor_candidates.slice(0, 3).map((vc, idx) => (
                                 <div key={idx} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 text-xs">
-                                  <div className="min-w-0">
-                                    <span className="font-semibold text-amber-300 mr-1.5">[{vc.vendor_name}]</span>
+                                  <div className="min-w-0 flex flex-wrap items-center gap-1.5">
+                                    <span className="font-semibold text-amber-300">[{vc.vendor_name}]</span>
                                     <a href={vc.url} target="_blank" rel="noreferrer" className="text-slate-200 hover:underline inline-flex items-center gap-1">
                                       {vc.title} <ExternalLink className="w-3 h-3 shrink-0" />
                                     </a>
-                                    {vc.price_usd != null && <span className="ml-2 font-mono text-slate-400">${vc.price_usd.toFixed(2)}</span>}
+                                    {it.category === 'fermentable' && vc.color_lovibond != null && (
+                                      <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300">
+                                        {formatLovibond(vc.color_lovibond, prefs)}
+                                      </span>
+                                    )}
+                                    {vc.price_usd != null && <span className="font-mono text-slate-400">${vc.price_usd.toFixed(2)}</span>}
                                   </div>
                                   <button
                                     type="button"

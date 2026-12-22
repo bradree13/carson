@@ -321,17 +321,81 @@ def create_inventory_item(payload: InventoryItemIn) -> InventoryItemOut:
     return _row_to_inventory_out(row, reserved_map)
 
 
+_CATEGORY_TO_SPEC_KEY = {
+    "fermentable": "fermentables",
+    "hop": "hops",
+    "yeast": "yeasts",
+    "misc": "miscs",
+}
+
+
+def _propagate_inventory_rename_to_recipes(
+    conn: sqlite3.Connection,
+    item_id: str,
+    category: str,
+    old_norm: str,
+    new_name: str,
+    now: str,
+) -> None:
+    """Reflect an inventory ingredient rename across all My Recipes referencing this item."""
+    spec_key = _CATEGORY_TO_SPEC_KEY.get(category)
+    if not spec_key:
+        return
+    recipe_rows = conn.execute("SELECT id, recipe_spec_json FROM recipes").fetchall()
+    for r in recipe_rows:
+        try:
+            spec = json.loads(r["recipe_spec_json"])
+        except Exception:
+            continue
+        items = spec.get(spec_key)
+        if not isinstance(items, list):
+            continue
+        changed = False
+        for ing in items:
+            if not isinstance(ing, dict):
+                continue
+            linked_match = ing.get("inventory_item_id") == item_id
+            name_match = (
+                not ing.get("inventory_item_id")
+                and normalize_ingredient_name(str(ing.get("name") or "")) == old_norm
+            )
+            if linked_match or name_match:
+                if ing.get("name") != new_name:
+                    ing["name"] = new_name
+                    changed = True
+                if name_match:
+                    ing["inventory_item_id"] = item_id
+                    changed = True
+        if changed:
+            conn.execute(
+                "UPDATE recipes SET recipe_spec_json = ?, updated_at = ? WHERE id = ?",
+                (json.dumps(spec), now, r["id"]),
+            )
+
+
 @router.patch("/{item_id}", response_model=InventoryItemOut)
 def patch_inventory_user_fields(item_id: str, payload: InventoryUserPatchIn) -> InventoryItemOut:
     """
-    Update ONLY user-editable fields (Quantity on Hand, freeform Storage Location, reorder threshold,
-    best-before date, notes). Website-sourced ingredient name & characteristics remain authoritative.
+    Update user-editable fields (Ingredient Name, Quantity on Hand, freeform Storage Location,
+    reorder threshold, best-before date, notes). Website-sourced specs (Lovibond, AA%, vendor URL)
+    remain locked. Renaming an ingredient automatically updates references in My Recipes.
     """
     now = utc_now()
     with get_db() as conn:
         existing = conn.execute("SELECT * FROM inventory_items WHERE id = ?", (item_id,)).fetchone()
         if not existing:
             raise HTTPException(status_code=404, detail="Inventory item not found")
+
+        old_name = str(existing["name"])
+        old_norm = str(existing["normalized_name"])
+        if payload.name is not None:
+            cleaned_name = payload.name.strip()
+            if not cleaned_name:
+                raise HTTPException(status_code=422, detail="Ingredient name cannot be blank")
+            new_name = cleaned_name
+        else:
+            new_name = old_name
+        new_norm = normalize_ingredient_name(new_name)
 
         old_qty = float(existing["quantity"])
         new_qty = old_qty if payload.quantity is None else round(payload.quantity, 4)
@@ -347,12 +411,29 @@ def patch_inventory_user_fields(item_id: str, payload: InventoryUserPatchIn) -> 
         conn.execute(
             """
             UPDATE inventory_items SET
-                quantity=?, location_id=?, location_text=?, reorder_threshold=?,
-                best_before_date=?, notes=?, updated_at=?
+                name=?, normalized_name=?, quantity=?, location_id=?, location_text=?,
+                reorder_threshold=?, best_before_date=?, notes=?, updated_at=?
             WHERE id=?
             """,
-            (new_qty, loc_id, loc_text, reorder, best_before, notes, now, item_id),
+            (new_name, new_norm, new_qty, loc_id, loc_text, reorder, best_before, notes, now, item_id),
         )
+        if new_name != old_name:
+            if old_norm and old_norm != new_norm:
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO ingredient_aliases (id, alias_normalized, category, inventory_item_id)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (new_id(), old_norm, existing["category"], item_id),
+                )
+            _propagate_inventory_rename_to_recipes(
+                conn,
+                item_id=item_id,
+                category=str(existing["category"]),
+                old_norm=old_norm,
+                new_name=new_name,
+                now=now,
+            )
         if abs(delta) > 1e-6:
             conn.execute(
                 """

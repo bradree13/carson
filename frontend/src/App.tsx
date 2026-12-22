@@ -7,6 +7,7 @@ import { EquipmentPage } from './pages/EquipmentPage';
 import { InventoryDetailPage } from './pages/InventoryDetailPage';
 import { InventoryPage } from './pages/InventoryPage';
 import { LibraryPage } from './pages/LibraryPage';
+import { RecipeDetailPage } from './pages/RecipeDetailPage';
 import { RecipeEditorPage } from './pages/RecipeEditorPage';
 import { RecipesPage } from './pages/RecipesPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -29,7 +30,9 @@ export function App() {
             <Route path="/" element={<DashboardPage />} />
             <Route path="/library" element={<LibraryPage />} />
             <Route path="/recipes" element={<RecipesPage />} />
-            <Route path="/recipes/:id" element={<RecipeEditorPage />} />
+            <Route path="/recipes/new" element={<RecipeEditorPage />} />
+            <Route path="/recipes/:id" element={<RecipeDetailPage />} />
+            <Route path="/recipes/:id/edit" element={<RecipeEditorPage />} />
             <Route path="/inventory" element={<InventoryPage />} />
             <Route path="/inventory/:id" element={<InventoryDetailPage />} />
             <Route path="/batches" element={<BatchesPlaceholderPage />} />

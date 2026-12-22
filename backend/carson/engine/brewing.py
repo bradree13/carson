@@ -186,6 +186,7 @@ def calculate_water_and_mash(
     recipe_spec: dict[str, Any],
     equipment: dict[str, Any],
     grain_temp_c: float = 20.0,
+    strike_temp_constant: float = 0.2,
 ) -> WaterAndMashPlan:
     fermentables = recipe_spec.get("fermentables") or []
     mash_steps = recipe_spec.get("mash_steps") or []
@@ -231,7 +232,7 @@ def calculate_water_and_mash(
         r_qt_lb = max(0.75, strike_qt / grain_lb)
         t_mash_f = c_to_f(target_mash_c)
         t_grain_f = c_to_f(grain_temp_c)
-        t_strike_f = (0.2 / r_qt_lb) * (t_mash_f - t_grain_f) + t_mash_f
+        t_strike_f = (strike_temp_constant / r_qt_lb) * (t_mash_f - t_grain_f) + t_mash_f
         strike_temp_c = round(f_to_c(t_strike_f), 2)
     else:
         strike_temp_c = round(target_mash_c, 2)

@@ -13,7 +13,9 @@ from carson.engine.brewing import (
     scale_recipe_spec,
 )
 from carson.engine.units import normalize_ingredient_name
+from carson.routers.settings import apply_water_equations_to_equipment, load_water_equations_settings
 from carson.schemas import (
+    IngredientInventoryMeta,
     RecipeCalculateRequest,
     RecipeCalculationResult,
     RecipeIn,
@@ -79,12 +81,75 @@ def _compute_stock_readiness(conn: sqlite3.Connection, spec: RecipeSpec) -> Stoc
     return StockReadiness(status=status, matched_count=matched, total_count=len(required), missing_items=missing)
 
 
+def _resolve_ingredient_links(
+    conn: sqlite3.Connection,
+    spec: RecipeSpec,
+) -> dict[str, IngredientInventoryMeta]:
+    inv_rows = conn.execute(
+        """
+        SELECT id, normalized_name, category, supplier_name, supplier_url, location_text, quantity, unit_kind
+        FROM inventory_items
+        """
+    ).fetchall()
+    alias_rows = conn.execute(
+        """
+        SELECT a.alias_normalized, a.category, a.inventory_item_id
+        FROM ingredient_aliases a
+        """
+    ).fetchall()
+
+    by_id: dict[str, sqlite3.Row] = {str(r["id"]): r for r in inv_rows}
+    by_cat_norm: dict[tuple[str, str], sqlite3.Row] = {}
+    for r in inv_rows:
+        key = (str(r["category"]), str(r["normalized_name"]))
+        # Prefer an item with a location or higher quantity if multiple share normalized name
+        prev = by_cat_norm.get(key)
+        if prev is None or (float(r["quantity"] or 0.0) > float(prev["quantity"] or 0.0)):
+            by_cat_norm[key] = r
+    for a in alias_rows:
+        inv_r = by_id.get(str(a["inventory_item_id"]))
+        if inv_r is not None:
+            by_cat_norm.setdefault((str(a["category"]), str(a["alias_normalized"])), inv_r)
+
+    links: dict[str, IngredientInventoryMeta] = {}
+    groups: list[tuple[str, list[Any]]] = [
+        ("fermentable", list(spec.fermentables)),
+        ("hop", list(spec.hops)),
+        ("yeast", list(spec.yeasts)),
+        ("misc", list(spec.miscs)),
+    ]
+    for cat, items in groups:
+        for idx, item in enumerate(items):
+            inv_row = None
+            if item.inventory_item_id:
+                inv_row = by_id.get(item.inventory_item_id)
+            if inv_row is None:
+                inv_row = by_cat_norm.get((cat, normalize_ingredient_name(item.name)))
+            if inv_row is not None:
+                links[f"{cat}:{idx}"] = IngredientInventoryMeta(
+                    inventory_item_id=str(inv_row["id"]),
+                    supplier_name=str(inv_row["supplier_name"] or ""),
+                    supplier_url=str(inv_row["supplier_url"] or ""),
+                    location_text=str(inv_row["location_text"] or ""),
+                    quantity=float(inv_row["quantity"] or 0.0),
+                    unit_kind=inv_row["unit_kind"],
+                )
+    return links
+
+
 def _row_to_recipe_out(conn: sqlite3.Connection, row: sqlite3.Row) -> RecipeOut:
     d = dict(row)
     spec = RecipeSpec(**json.loads(d.pop("recipe_spec_json")))
     tags = json.loads(d.pop("tags_json", "[]") or "[]")
     readiness = _compute_stock_readiness(conn, spec)
-    return RecipeOut(**d, recipe_spec=spec, tags=tags, stock_readiness=readiness)
+    links = _resolve_ingredient_links(conn, spec)
+    return RecipeOut(
+        **d,
+        recipe_spec=spec,
+        tags=tags,
+        stock_readiness=readiness,
+        ingredient_links=links,
+    )
 
 
 def _get_equipment_dict(conn: sqlite3.Connection, equipment_profile_id: str | None) -> dict[str, Any]:
@@ -132,6 +197,8 @@ def list_recipes(
 def calculate_recipe(req: RecipeCalculateRequest) -> RecipeCalculationResult:
     with get_db() as conn:
         eq = _get_equipment_dict(conn, req.equipment_profile_id)
+        water_eq, is_custom = load_water_equations_settings(conn)
+    eq = apply_water_equations_to_equipment(eq, water_eq, is_custom)
     eq["batch_size_ml"] = req.batch_size_ml
     eq["brewhouse_efficiency_pct"] = req.efficiency_pct
 
@@ -143,7 +210,12 @@ def calculate_recipe(req: RecipeCalculateRequest) -> RecipeCalculationResult:
         boil_off_rate_ml_hr=float(eq["boil_off_rate_ml_hr"]),
         trub_chiller_loss_ml=float(eq["trub_chiller_loss_ml"]),
     )
-    water = calculate_water_and_mash(spec_dict, eq)
+    water = calculate_water_and_mash(
+        spec_dict,
+        eq,
+        grain_temp_c=water_eq.grain_temp_c,
+        strike_temp_constant=water_eq.strike_temp_constant,
+    )
     return RecipeCalculationResult(
         og=summary.og,
         fg=summary.fg,

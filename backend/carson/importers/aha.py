@@ -12,6 +12,7 @@ from carson.engine.units import f_to_c, gal_to_ml, kg_to_g, l_to_ml, lb_to_g, oz
 from carson.importers.brewfather import parse_beerxml_recipes
 from carson.importers.malt_lookup import guess_malt_specs
 from carson.schemas import (
+    BjcpStyle,
     FermentationStep,
     LibraryRecipeIn,
     MashStep,
@@ -175,6 +176,7 @@ def _parse_ingredient_line(line: str) -> tuple[str, Any] | None:
             name=rest or clean,
             amount=mass_g if mass_g is not None else qty_val,
             unit_kind="mass_g" if mass_g is not None else "count",
+            unit="g" if mass_g is not None else unit,
             use="boil",
             type="other",
         ),
@@ -218,16 +220,33 @@ def parse_aha_text(text: str, source_url: str = "", default_name: str = "AHA Imp
     if m_mash_t:
         mash_min = int(m_mash_t.group(1))
 
-    # Fermentation temp
+    # Fermentation temp & duration
     ferm_temp_c = 20.0
+    ferm_days = 14
     m_ferm_f = re.search(r"ferment[^.\n]{0,40}?(\d{2}(?:\.\d+)?)\s*°?\s*f", full_text, re.I)
     if m_ferm_f:
         ferm_temp_c = round(f_to_c(float(m_ferm_f.group(1))), 2)
+    m_ferm_d = re.search(r"ferment[^.\n]{0,60}?(\d{1,3})\s*days?", full_text, re.I)
+    if m_ferm_d:
+        ferm_days = int(m_ferm_d.group(1))
+    else:
+        m_ferm_w = re.search(r"ferment[^.\n]{0,60}?(\d{1,2})\s*weeks?", full_text, re.I)
+        if m_ferm_w:
+            ferm_days = int(m_ferm_w.group(1)) * 7
 
     style_name = ""
+    bjcp_style: BjcpStyle | None = None
     m_style = re.search(r"style\s*[:\-]\s*([^\n]+)", full_text, re.I)
     if m_style:
-        style_name = m_style.group(1).strip()[:80]
+        raw_style = m_style.group(1).strip()[:80]
+        m_code = re.search(r"\b(\d{1,2}[A-Z])\b", raw_style)
+        bjcp_code = m_code.group(1) if m_code else ""
+        style_name = re.sub(r"^\d{1,2}[A-Z]\s*[-:.]?\s*", "", raw_style).strip() or raw_style
+        bjcp_style = BjcpStyle(
+            code=bjcp_code,
+            guide="BJCP" if bjcp_code else "",
+            name=style_name,
+        )
 
     ferms: list[RecipeFermentable] = []
     hops: list[RecipeHop] = []
@@ -272,7 +291,8 @@ def parse_aha_text(text: str, source_url: str = "", default_name: str = "AHA Imp
             yeasts=yeasts,
             miscs=miscs,
             mash_steps=[MashStep(name="Saccharification", target_temp_c=mash_temp_c, duration_min=mash_min)],
-            fermentation_steps=[FermentationStep(name="Primary", target_temp_c=ferm_temp_c, duration_days=14)],
+            fermentation_steps=[FermentationStep(name="Primary", target_temp_c=ferm_temp_c, duration_days=ferm_days)],
+            bjcp_style=bjcp_style,
             boil_time_min=boil_time,
         ),
         notes=full_text[:3000],

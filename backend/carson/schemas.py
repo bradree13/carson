@@ -281,8 +281,10 @@ class RecipeMisc(BaseModel):
     name: str
     amount: float = Field(ge=0)
     unit_kind: UnitKind = "mass_g"
+    unit: str = ""
     use: str = "boil"
     time_min: float | None = None
+    time_is_days: bool = False
     type: str = "other"
 
 
@@ -299,13 +301,48 @@ class FermentationStep(BaseModel):
     duration_days: int = 14
 
 
+class WaterProfile(BaseModel):
+    name: str = ""
+    source_name: str = ""
+    calcium_ppm: float | None = None
+    magnesium_ppm: float | None = None
+    sodium_ppm: float | None = None
+    chloride_ppm: float | None = None
+    sulfate_ppm: float | None = None
+    bicarbonate_ppm: float | None = None
+    ph: float | None = None
+    mash_ph: float | None = None
+    so4_cl_ratio: float | None = None
+
+
+class BjcpStyle(BaseModel):
+    code: str = ""
+    guide: str = ""
+    name: str = ""
+    category: str = ""
+    og_min: float | None = None
+    og_max: float | None = None
+    fg_min: float | None = None
+    fg_max: float | None = None
+    ibu_min: float | None = None
+    ibu_max: float | None = None
+    abv_min: float | None = None
+    abv_max: float | None = None
+    color_srm_min: float | None = None
+    color_srm_max: float | None = None
+
+
 class RecipeSpec(BaseModel):
     fermentables: list[RecipeFermentable] = Field(default_factory=list)
     hops: list[RecipeHop] = Field(default_factory=list)
     yeasts: list[RecipeYeast] = Field(default_factory=list)
     miscs: list[RecipeMisc] = Field(default_factory=list)
+    mash_profile_name: str = ""
     mash_steps: list[MashStep] = Field(default_factory=list)
+    fermentation_profile_name: str = ""
     fermentation_steps: list[FermentationStep] = Field(default_factory=list)
+    water_profile: WaterProfile | None = None
+    bjcp_style: BjcpStyle | None = None
     boil_time_min: int = 60
     carbonation_vol_co2: float = 2.4
 
@@ -399,6 +436,15 @@ class RecipeIn(BaseModel):
     notes: str = ""
 
 
+class IngredientInventoryMeta(BaseModel):
+    inventory_item_id: str
+    supplier_name: str = ""
+    supplier_url: str = ""
+    location_text: str = ""
+    quantity: float = 0.0
+    unit_kind: UnitKind = "mass_g"
+
+
 class RecipeOut(RecipeIn):
     id: str
     og: float
@@ -407,6 +453,7 @@ class RecipeOut(RecipeIn):
     ibu: float
     color_srm: float
     stock_readiness: StockReadiness | None = None
+    ingredient_links: dict[str, IngredientInventoryMeta] = Field(default_factory=dict)
     created_at: str
     updated_at: str
 
@@ -424,10 +471,23 @@ class RecipeScaleRequest(BaseModel):
     equipment_profile_id: str | None = None
 
 
+class WaterEquationsSettings(BaseModel):
+    trub_chiller_loss_ml: float = Field(default=2839.06, ge=0)
+    boil_off_rate_ml_hr: float = Field(default=4542.49, ge=0)
+    mash_tun_deadspace_ml: float = Field(default=3500.0, ge=0)
+    grain_absorption_ml_g: float = Field(default=1.0, ge=0)
+    water_to_grist_ml_g: float = Field(default=2.8, gt=0)
+    grain_temp_c: float = Field(default=20.0)
+    strike_temp_constant: float = Field(default=0.2, ge=0)
+    sparge_temp_c: float = Field(default=76.67)
+    no_sparge: bool = False
+
+
 class SettingsPayload(BaseModel):
     units: dict[str, Any] = Field(default_factory=dict)
     brewery: dict[str, Any] = Field(default_factory=dict)
     brewfather: dict[str, Any] = Field(default_factory=dict)
+    water_equations: WaterEquationsSettings | None = None
 
 class InventoryFromUrlIn(BaseModel):
     url: str = Field(min_length=8)
@@ -436,6 +496,7 @@ class InventoryFromUrlIn(BaseModel):
 
 
 class InventoryUserPatchIn(BaseModel):
+    name: str | None = Field(default=None, min_length=1)
     quantity: float | None = Field(default=None, ge=0)
     location_text: str | None = None
     reorder_threshold: float | None = None

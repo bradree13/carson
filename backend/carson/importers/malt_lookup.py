@@ -59,3 +59,85 @@ def guess_malt_specs(name: str) -> tuple[float, float, str]:
             return (explicit_lov if explicit_lov is not None else lov, ppg, ftype)
 
     return (explicit_lov if explicit_lov is not None else 2.5, 1.036, "base_malt")
+_NON_FERMENTABLE_TITLE_RE = re.compile(
+    r"\b(yeast|hops?|pellets?|beer\s+kit|brewing\s+kit|recipe\s+kit|extract\s+kit|all[-\s]grain\s+kit|brewzilla|kettle|fermenter|keg|carboy|chiller|hydrometer)\b",
+    re.I,
+)
+
+
+def _avg_lovibond_match(lo_s: str, hi_s: str | None) -> float | None:
+    lo = float(lo_s)
+    hi = float(hi_s) if hi_s else lo
+    val = (lo + hi) / 2.0
+    if 0.5 <= val <= 650.0:
+        return round(val, 2)
+    return None
+
+
+def extract_lovibond_from_text(title: str, text: str = "") -> float | None:
+    """Extract a fermentable's Lovibond rating (°L) from description text or title.
+
+    Returns None for non-fermentable titles or unrecognized items instead of
+    falling back to an arbitrary default.
+    """
+    clean_title = re.sub(r"\s+", " ", title or "").strip()
+    clean_text = re.sub(r"\s+", " ", text or "").strip()
+    if not clean_title and not clean_text:
+        return None
+    if clean_title and _NON_FERMENTABLE_TITLE_RE.search(clean_title):
+        return None
+
+    # 1. Explicit °L or Lovibond label in description text, then title
+    for blob in (clean_text, clean_title):
+        if not blob:
+            continue
+        m_deg = re.search(
+            r"(\d+(?:\.\d+)?)\s*(?:[-–/]\s*(\d+(?:\.\d+)?))?\s*°\s*L\b",
+            blob,
+            re.I,
+        )
+        if m_deg:
+            val = _avg_lovibond_match(m_deg.group(1), m_deg.group(2))
+            if val is not None:
+                return val
+
+        m_label = re.search(
+            r"\blovibond\s*[:\-]?\s*(\d+(?:\.\d+)?)(?:\s*(?:[-–/]|to)\s*(\d+(?:\.\d+)?))?",
+            blob,
+            re.I,
+        )
+        if m_label:
+            val = _avg_lovibond_match(m_label.group(1), m_label.group(2))
+            if val is not None:
+                return val
+
+    # 2. Explicit uppercase 'L' rating (e.g. '1.9 L', '60L', '50/60L') in description text, then title
+    for blob in (clean_text, clean_title):
+        if not blob:
+            continue
+        m_plain = re.search(
+            r"\b(\d+(?:\.\d+)?)\s*(?:[-–/]\s*(\d+(?:\.\d+)?))?\s*L\b",
+            blob,
+        )
+        if m_plain:
+            val = _avg_lovibond_match(m_plain.group(1), m_plain.group(2))
+            if val is not None:
+                return val
+
+    # 3. Caramel / Crystal / Cara N pattern in title
+    low_title = clean_title.lower()
+    m_cara = re.search(
+        r"(?:caramel|crystal|cara)[^0-9]*?(\d{1,3})(?:\s*[-–/]\s*(\d{1,3}))?\s*°?\s*l?\b",
+        low_title,
+    )
+    if m_cara:
+        val = _avg_lovibond_match(m_cara.group(1), m_cara.group(2))
+        if val is not None:
+            return val
+
+    # 4. Standard malt reference table match on title
+    for pattern, lov, _ppg, _ftype in MALT_REFERENCE:
+        if re.search(pattern, low_title):
+            return lov
+
+    return None

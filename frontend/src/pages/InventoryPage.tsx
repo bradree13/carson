@@ -643,6 +643,7 @@ function EditUserFieldsModal({
     return prefs.unit_system === 'metric' ? (item.quantity / 1000).toFixed(2) : gToLb(item.quantity).toFixed(2);
   })();
 
+  const [editName, setEditName] = useState(item.name);
   const [displayQty, setDisplayQty] = useState(initialDisplayQty);
   const [locationText, setLocationText] = useState(item.location_text || '');
   const [notes, setNotes] = useState(item.notes || '');
@@ -674,13 +675,16 @@ function EditUserFieldsModal({
   const saveMut = useMutation({
     mutationFn: () =>
       api.patchInventoryUserFields(item.id, {
+        name: editName.trim(),
         quantity: toCanonicalQty(),
         location_text: locationText,
         notes,
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['inventory'] });
+      qc.invalidateQueries({ queryKey: ['inventory-item', item.id] });
       qc.invalidateQueries({ queryKey: ['recipes'] });
+      qc.invalidateQueries({ queryKey: ['recipe'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
       onClose();
     },
@@ -689,9 +693,11 @@ function EditUserFieldsModal({
 
   const refreshMut = useMutation({
     mutationFn: () => api.refreshInventoryFromVendor(item.id),
-    onSuccess: () => {
+    onSuccess: (refreshed) => {
+      setEditName(refreshed.name);
       setRefreshMsg('Refreshed ingredient name & characteristics from vendor website.');
       qc.invalidateQueries({ queryKey: ['inventory'] });
+      qc.invalidateQueries({ queryKey: ['inventory-item', item.id] });
     },
     onError: (e: any) => setErrorMsg(e.message),
   });
@@ -711,14 +717,11 @@ function EditUserFieldsModal({
           {errorMsg && <div className="p-3 rounded-xl bg-rose-500/15 text-rose-300 text-xs">{errorMsg}</div>}
           {refreshMsg && <div className="p-3 rounded-xl bg-emerald-500/15 text-emerald-300 text-xs">{refreshMsg}</div>}
 
-          {/* Read-only Website Card */}
-          <div className="bg-slate-950 border border-slate-800 rounded-xl p-3.5 space-y-2">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <div className="text-[11px] text-slate-400 flex items-center gap-1">
-                  <Lock className="w-3 h-3" /> Website Ingredient Info
-                </div>
-                <div className="font-semibold text-slate-100 mt-0.5">{item.name}</div>
+          {/* Website Specs Card (Lovibond & Vendor Link locked; Ingredient Name editable) */}
+          <div className="bg-slate-950 border border-slate-800 rounded-xl p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[11px] text-slate-400 flex items-center gap-1">
+                <Lock className="w-3 h-3" /> Website Specs &amp; Link (Locked)
               </div>
               <button
                 type="button"
@@ -740,6 +743,17 @@ function EditUserFieldsModal({
                 </a>
               )}
             </div>
+          </div>
+
+          {/* Editable Ingredient Name */}
+          <div>
+            <label className="block text-xs text-slate-300 mb-1">Ingredient Name</label>
+            <input
+              value={editName}
+              onChange={(e) => setEditName(e.target.value)}
+              placeholder="Ingredient name"
+              className="w-full px-3 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-sm"
+            />
           </div>
 
           {/* Editable User Fields */}
@@ -780,8 +794,8 @@ function EditUserFieldsModal({
           <button onClick={onClose} className="px-4 py-2.5 rounded-xl text-sm text-slate-300 hover:bg-slate-800">Cancel</button>
           <button
             onClick={() => saveMut.mutate()}
-            disabled={saveMut.isPending}
-            className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm"
+            disabled={saveMut.isPending || !editName.trim()}
+            className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-semibold text-sm"
           >
             {saveMut.isPending ? 'Saving…' : 'Save Changes'}
           </button>

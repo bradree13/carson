@@ -360,6 +360,75 @@ def init_db(db_path: Path | None = None) -> None:
     with get_db(db_path) as conn:
         conn.executescript(SCHEMA_SQL)
         _seed_defaults(conn)
+        _backfill_library_profiles(conn)
+
+
+def _backfill_library_profiles(conn: sqlite3.Connection) -> None:
+    """Idempotently hydrate mash/fermentation profile names, water profiles, BJCP styles, and misc units
+    from stored raw_import_payload for previously imported library recipes."""
+    rows = conn.execute(
+        """
+        SELECT id, source_type, recipe_spec_json, raw_import_payload
+        FROM library_recipes
+        WHERE raw_import_payload IS NOT NULL AND raw_import_payload != ''
+        """
+    ).fetchall()
+    if not rows:
+        return
+
+    parse_brewfather_recipe = None
+    for row in rows:
+        try:
+            spec = json.loads(row["recipe_spec_json"])
+        except Exception:
+            continue
+        if not isinstance(spec, dict):
+            continue
+
+        needs_profile = any(
+            k not in spec
+            for k in ("mash_profile_name", "fermentation_profile_name", "water_profile", "bjcp_style")
+        )
+        needs_misc_units = any(
+            isinstance(m, dict) and not m.get("unit")
+            for m in (spec.get("miscs") or [])
+        )
+        if not needs_profile and not needs_misc_units:
+            continue
+
+        raw_s = (row["raw_import_payload"] or "").strip()
+        if row["source_type"] != "brewfather" or not raw_s.startswith("{"):
+            continue
+
+        try:
+            if parse_brewfather_recipe is None:
+                from carson.importers.brewfather import parse_brewfather_recipe as _pbf
+                parse_brewfather_recipe = _pbf
+            parsed = parse_brewfather_recipe(json.loads(raw_s))
+            parsed_spec = parsed.recipe_spec.model_dump()
+        except Exception:
+            continue
+
+        updated = dict(spec)
+        if not updated.get("mash_profile_name"):
+            updated["mash_profile_name"] = parsed_spec.get("mash_profile_name", "")
+        if not updated.get("fermentation_profile_name"):
+            updated["fermentation_profile_name"] = parsed_spec.get("fermentation_profile_name", "")
+        if updated.get("water_profile") is None:
+            updated["water_profile"] = parsed_spec.get("water_profile")
+        if updated.get("bjcp_style") is None:
+            updated["bjcp_style"] = parsed_spec.get("bjcp_style")
+        if needs_misc_units and len(updated.get("miscs") or []) == len(parsed_spec.get("miscs") or []):
+            for cur_m, new_m in zip(updated["miscs"], parsed_spec["miscs"]):
+                if not cur_m.get("unit"):
+                    cur_m["unit"] = new_m.get("unit", "")
+                if "time_is_days" not in cur_m:
+                    cur_m["time_is_days"] = bool(new_m.get("time_is_days", False))
+
+        conn.execute(
+            "UPDATE library_recipes SET recipe_spec_json = ? WHERE id = ?",
+            (json.dumps(updated), row["id"]),
+        )
 
 
 def _seed_defaults(conn: sqlite3.Connection) -> None:

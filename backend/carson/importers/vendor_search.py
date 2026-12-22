@@ -8,6 +8,7 @@ import httpx
 from bs4 import BeautifulSoup
 from pydantic import BaseModel
 
+from carson.importers.malt_lookup import extract_lovibond_from_text
 from carson.importers.suppliers import (
     DEFAULT_APPROVED_VENDORS,
     USER_AGENT,
@@ -22,6 +23,7 @@ class VendorSearchHit(BaseModel):
     title: str
     url: str
     price_usd: float | None = None
+    color_lovibond: float | None = None
 
 
 async def _search_shopify_vendor(
@@ -29,6 +31,7 @@ async def _search_shopify_vendor(
     vendor: dict[str, Any],
     query: str,
     limit: int = 3,
+    category: str | None = None,
 ) -> list[VendorSearchHit]:
     base = str(vendor.get("website_url") or "").rstrip("/")
     if not base:
@@ -52,14 +55,21 @@ async def _search_shopify_vendor(
                     price = float(p["price"])
             except (ValueError, TypeError):
                 pass
+            title = str(p.get("title") or "").strip()
+            color_lov = None
+            if category == "fermentable":
+                raw_body = str(p.get("body") or "")
+                body_text = BeautifulSoup(raw_body, "html.parser").get_text(" ", strip=True) if raw_body else ""
+                color_lov = extract_lovibond_from_text(title, body_text)
             hits.append(
                 VendorSearchHit(
                     vendor_id=vendor.get("id"),
                     vendor_name=str(vendor["name"]),
                     priority_rank=int(vendor.get("priority_rank") or 99),
-                    title=str(p.get("title") or "").strip(),
+                    title=title,
                     url=full_url,
                     price_usd=price,
+                    color_lovibond=color_lov,
                 )
             )
         return hits
@@ -72,6 +82,7 @@ async def _search_odoo_vendor(
     vendor: dict[str, Any],
     query: str,
     limit: int = 3,
+    category: str | None = None,
 ) -> list[VendorSearchHit]:
     base = str(vendor.get("website_url") or "").rstrip("/")
     tmpl = str(vendor.get("search_url_template") or f"{base}/shop?search={{query}}")
@@ -92,6 +103,11 @@ async def _search_odoo_vendor(
             if full_url in seen:
                 continue
             seen.add(full_url)
+            color_lov = None
+            if category == "fermentable":
+                card = a.find_parent("form") or a.find_parent("div")
+                card_text = card.get_text(" ", strip=True) if card else ""
+                color_lov = extract_lovibond_from_text(title, card_text)
             hits.append(
                 VendorSearchHit(
                     vendor_id=vendor.get("id"),
@@ -99,6 +115,7 @@ async def _search_odoo_vendor(
                     priority_rank=int(vendor.get("priority_rank") or 99),
                     title=title,
                     url=full_url,
+                    color_lovibond=color_lov,
                 )
             )
             if len(hits) >= limit:
@@ -113,12 +130,13 @@ async def _search_custom_vendor(
     vendor: dict[str, Any],
     query: str,
     limit: int = 3,
+    category: str | None = None,
 ) -> list[VendorSearchHit]:
     base = str(vendor.get("website_url") or "").rstrip("/")
     tmpl = str(vendor.get("search_url_template") or "")
     if not tmpl or "{query}" not in tmpl:
         # Try Shopify predictive search optimistically before giving up
-        shopify_hits = await _search_shopify_vendor(client, vendor, query, limit=limit)
+        shopify_hits = await _search_shopify_vendor(client, vendor, query, limit=limit, category=category)
         if shopify_hits:
             return shopify_hits
         if not base:
@@ -151,6 +169,7 @@ async def _search_custom_vendor(
             if full_url in seen:
                 continue
             seen.add(full_url)
+            color_lov = extract_lovibond_from_text(title) if category == "fermentable" else None
             hits.append(
                 VendorSearchHit(
                     vendor_id=vendor.get("id"),
@@ -158,6 +177,7 @@ async def _search_custom_vendor(
                     priority_rank=int(vendor.get("priority_rank") or 99),
                     title=title,
                     url=full_url,
+                    color_lovibond=color_lov,
                 )
             )
             if len(hits) >= limit:
@@ -195,10 +215,10 @@ async def search_preferred_vendors(
         async def _search_one(v: dict[str, Any]) -> list[VendorSearchHit]:
             ptype = str(v.get("platform_type") or "custom").lower()
             if ptype == "shopify":
-                return await _search_shopify_vendor(client, v, search_q, limit=limit_per_vendor)
+                return await _search_shopify_vendor(client, v, search_q, limit=limit_per_vendor, category=category)
             if ptype == "odoo":
-                return await _search_odoo_vendor(client, v, search_q, limit=limit_per_vendor)
-            return await _search_custom_vendor(client, v, search_q, limit=limit_per_vendor)
+                return await _search_odoo_vendor(client, v, search_q, limit=limit_per_vendor, category=category)
+            return await _search_custom_vendor(client, v, search_q, limit=limit_per_vendor, category=category)
 
         batches = await asyncio.gather(*[_search_one(v) for v in vendors])
 

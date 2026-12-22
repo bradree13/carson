@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
+from carson.importers.malt_lookup import extract_lovibond_from_text
 from carson.importers.suppliers import is_allowed_vendor_url, validate_allowed_vendor_url
 from carson.importers.vendor_search import VendorSearchHit
 from carson.schemas import SupplierProductPreview
@@ -156,6 +157,7 @@ def test_antigravity_conversion_preview_and_mapped_promotion(client: TestClient,
             title="2-Row Malt - Briess Malting",
             url="https://morebeer.com/products/2row-malt-briess-malting",
             price_usd=2.69,
+            color_lovibond=1.8,
         )
     ]
 
@@ -169,8 +171,15 @@ def test_antigravity_conversion_preview_and_mapped_promotion(client: TestClient,
         assert cdata["conversion_engine"] == "antigravity"
         assert len(cdata["items"]) == 3
         assert cdata["items"][0]["match_status"] == "close_inventory_match"
+        assert cdata["items"][0]["recipe_color_lovibond"] == 2.0
         assert cdata["items"][0]["recommended_inventory_id"] == mo_id
+        assert cdata["items"][0]["recommended_inventory_color_lovibond"] == 3.0
         assert cdata["items"][0]["recommended_vendor_url"] == "https://morebeer.com/products/2row-malt-briess-malting"
+        assert cdata["items"][0]["recommended_vendor_color_lovibond"] == 1.8
+        assert cdata["items"][0]["vendor_candidates"][0]["color_lovibond"] == 1.8
+        # Non-fermentables should not carry Lovibond ratings
+        assert cdata["items"][1]["recipe_color_lovibond"] is None
+        assert cdata["items"][1]["recommended_vendor_color_lovibond"] is None
 
     # Promote applying the close-match inventory mapping for fermentable:0
     promoted = client.post(
@@ -187,6 +196,35 @@ def test_antigravity_conversion_preview_and_mapped_promotion(client: TestClient,
     assert ferm0["inventory_item_id"] == mo_id
     assert ferm0["name"] == "Maris Otter Pale Ale Malt"
     assert ferm0["color_lovibond"] == 3.0
+
+    # Fetching recipe detail returns live vendor URL & storage location per ingredient
+    detail = client.get(f"/api/v1/recipes/{rec['id']}")
+    assert detail.status_code == 200
+    ddata = detail.json()
+    f0_link = ddata["ingredient_links"]["fermentable:0"]
+    assert f0_link["inventory_item_id"] == mo_id
+    assert f0_link["supplier_name"] == "MoreBeer"
+    assert f0_link["supplier_url"] == "https://morebeer.com/products/crisp-maris-otter-malt"
+    assert f0_link["location_text"] == "Grain Bin #1"
+
+    # Renaming inventory item updates it (while keeping Lovibond & vendor URL locked) and propagates to My Recipes
+    rename = client.patch(
+        f"/api/v1/inventory/{mo_id}",
+        json={
+            "name": "Crisp Maris Otter (House Base)",
+            "color_lovibond": 99.0,
+            "supplier_url": "https://example.com/hijack",
+        },
+    )
+    assert rename.status_code == 200
+    rbody = rename.json()
+    assert rbody["name"] == "Crisp Maris Otter (House Base)"
+    assert rbody["color_lovibond"] == 3.0
+    assert rbody["supplier_url"] == "https://morebeer.com/products/crisp-maris-otter-malt"
+
+    detail_after = client.get(f"/api/v1/recipes/{rec['id']}").json()
+    assert detail_after["recipe_spec"]["fermentables"][0]["name"] == "Crisp Maris Otter (House Base)"
+    assert detail_after["ingredient_links"]["fermentable:0"]["supplier_url"] == "https://morebeer.com/products/crisp-maris-otter-malt"
 
 
 def test_dynamic_approved_vendors_add_reorder_delete(client: TestClient):
@@ -258,3 +296,86 @@ def test_dynamic_approved_vendors_add_reorder_delete(client: TestClient):
         json={"url": "https://www.greatfermentations.com/shop/cascade-hop-pellets-pound-78957"},
     )
     assert rejected_gf.status_code == 422
+
+
+def test_extract_lovibond_from_text_handles_vendor_formats_and_non_grains():
+    assert extract_lovibond_from_text("Maris Otter Pale Ale Malt - Bairds Malt", "3° L - Bairds Malt") == 3.0
+    assert extract_lovibond_from_text("German Munich Malt - Weyermann", "5.1-7 °L - Weyermann") == 6.05
+    assert extract_lovibond_from_text("2-Row Malt | Rahr Malting Co.", "1.9 L - Rahr") == 1.9
+    assert extract_lovibond_from_text("Chocolate Malt - Briess Malting", "260° L - Briess") == 260.0
+    assert extract_lovibond_from_text("British Crystal 50/60L Malt - Bairds Malt") == 55.0
+    assert extract_lovibond_from_text("Avangard Dark Munich Malt") == 9.0
+    assert extract_lovibond_from_text("WLP300 Hefeweizen Ale Yeast") is None
+    assert extract_lovibond_from_text("Belgian Harvest Ale Home Brewing Beer Kit") is None
+    assert extract_lovibond_from_text("BrewZilla 65L All Grain Brewing System") is None
+
+
+def test_heuristic_conversion_includes_lovibond_for_exact_and_vendor_suggestions(client: TestClient):
+    inv_resp = client.post(
+        "/api/v1/inventory",
+        json={
+            "name": "Caramel 60L Malt - Briess Malting",
+            "category": "fermentable",
+            "quantity": 2267.96,
+            "unit_kind": "mass_g",
+            "color_lovibond": 60.0,
+            "potential_sg": 1.034,
+            "fermentable_type": "crystal_caramel",
+            "location_text": "Specialty Bin",
+            "supplier_name": "MoreBeer",
+            "supplier_url": "https://morebeer.com/products/caramel-60l-malt-briess-malting",
+        },
+    )
+    assert inv_resp.status_code == 201
+    c60_id = inv_resp.json()["id"]
+
+    lib_resp = client.post(
+        "/api/v1/library",
+        json={
+            "name": "Amber Lovibond Check",
+            "source_type": "manual",
+            "batch_size_ml": 18927.06,
+            "recipe_spec": {
+                "fermentables": [
+                    {"name": "Caramel 60L Malt - Briess Malting", "amount_g": 453.59, "color_lovibond": 60.0, "potential_sg": 1.034, "type": "grain"},
+                    {"name": "Chocolate Malt", "amount_g": 226.8, "color_lovibond": 350.0, "potential_sg": 1.030, "type": "grain"},
+                ],
+                "hops": [],
+                "yeasts": [],
+            },
+        },
+    )
+    assert lib_resp.status_code == 201
+    lib_id = lib_resp.json()["id"]
+
+    mock_choc_hits = [
+        VendorSearchHit(
+            vendor_name="MoreBeer",
+            priority_rank=1,
+            title="Chocolate Malt - Briess Malting",
+            url="https://morebeer.com/products/chocolate-malt-briess-malting",
+            price_usd=3.29,
+            color_lovibond=260.0,
+        )
+    ]
+
+    with (
+        patch("carson.engine.converter._run_antigravity_cli", new=AsyncMock(return_value=None)),
+        patch("carson.engine.converter.search_preferred_vendors", new=AsyncMock(return_value=mock_choc_hits)),
+    ):
+        conv = client.post(f"/api/v1/library/{lib_id}/convert-preview")
+        assert conv.status_code == 200
+        cdata = conv.json()
+        assert cdata["conversion_engine"] == "heuristic_fallback"
+        exact_item, missing_item = cdata["items"]
+
+        assert exact_item["match_status"] == "exact_inventory"
+        assert exact_item["matched_inventory_id"] == c60_id
+        assert exact_item["recipe_color_lovibond"] == 60.0
+        assert exact_item["matched_inventory_color_lovibond"] == 60.0
+        assert "60.0°L" in exact_item["reasoning"]
+
+        assert missing_item["match_status"] == "no_inventory_match"
+        assert missing_item["recipe_color_lovibond"] == 350.0
+        assert missing_item["recommended_vendor_color_lovibond"] == 260.0
+        assert "260.0°L" in missing_item["reasoning"]

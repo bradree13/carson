@@ -128,6 +128,7 @@ export interface SupplierProductPreview {
 
 export interface RecipeSpec {
   fermentables: Array<{
+    inventory_item_id?: string | null;
     name: string;
     amount_g: number;
     color_lovibond: number;
@@ -136,6 +137,7 @@ export interface RecipeSpec {
     add_after_boil?: boolean;
   }>;
   hops: Array<{
+    inventory_item_id?: string | null;
     name: string;
     amount_g: number;
     alpha_acid_pct: number;
@@ -146,6 +148,7 @@ export interface RecipeSpec {
     dry_hop_day?: number | null;
   }>;
   yeasts: Array<{
+    inventory_item_id?: string | null;
     name: string;
     lab?: string;
     code?: string;
@@ -156,24 +159,58 @@ export interface RecipeSpec {
     max_temp_c?: number | null;
   }>;
   miscs: Array<{
+    inventory_item_id?: string | null;
     name: string;
     amount: number;
     unit_kind: UnitKind;
+    unit?: string;
     use: string;
     time_min?: number | null;
+    time_is_days?: boolean;
     type: string;
   }>;
+  mash_profile_name?: string;
   mash_steps: Array<{
     name: string;
     step_type: string;
     target_temp_c: number;
     duration_min: number;
   }>;
+  fermentation_profile_name?: string;
   fermentation_steps: Array<{
     name: string;
     target_temp_c: number;
     duration_days: number;
   }>;
+  water_profile?: {
+    name?: string;
+    source_name?: string;
+    calcium_ppm?: number | null;
+    magnesium_ppm?: number | null;
+    sodium_ppm?: number | null;
+    chloride_ppm?: number | null;
+    sulfate_ppm?: number | null;
+    bicarbonate_ppm?: number | null;
+    ph?: number | null;
+    mash_ph?: number | null;
+    so4_cl_ratio?: number | null;
+  } | null;
+  bjcp_style?: {
+    code?: string;
+    guide?: string;
+    name?: string;
+    category?: string;
+    og_min?: number | null;
+    og_max?: number | null;
+    fg_min?: number | null;
+    fg_max?: number | null;
+    ibu_min?: number | null;
+    ibu_max?: number | null;
+    abv_min?: number | null;
+    abv_max?: number | null;
+    color_srm_min?: number | null;
+    color_srm_max?: number | null;
+  } | null;
   boil_time_min: number;
   carbonation_vol_co2: number;
 }
@@ -228,6 +265,15 @@ export interface StockReadiness {
   missing_items: string[];
 }
 
+export interface IngredientInventoryMeta {
+  inventory_item_id: string;
+  supplier_name: string;
+  supplier_url: string;
+  location_text: string;
+  quantity: number;
+  unit_kind: UnitKind;
+}
+
 export interface Recipe {
   id: string;
   source_library_id?: string | null;
@@ -250,6 +296,7 @@ export interface Recipe {
   rating?: number | null;
   notes: string;
   stock_readiness?: StockReadiness | null;
+  ingredient_links?: Record<string, IngredientInventoryMeta>;
   created_at: string;
   updated_at: string;
 }
@@ -302,6 +349,18 @@ export interface Vendor {
   notes: string;
 }
 
+export interface WaterEquationsSettings {
+  trub_chiller_loss_ml: number;
+  boil_off_rate_ml_hr: number;
+  mash_tun_deadspace_ml: number;
+  grain_absorption_ml_g: number;
+  water_to_grist_ml_g: number;
+  grain_temp_c: number;
+  strike_temp_constant: number;
+  sparge_temp_c: number;
+  no_sparge: boolean;
+}
+
 export interface AppSettings {
   units: {
     unit_system: 'imperial' | 'metric' | 'hybrid';
@@ -318,6 +377,7 @@ export interface AppSettings {
     api_key?: string;
     has_api_key?: boolean;
   };
+  water_equations?: WaterEquationsSettings;
 }
 
 
@@ -327,21 +387,26 @@ export interface VendorSearchHit {
   title: string;
   url: string;
   price_usd?: number | null;
+  color_lovibond?: number | null;
 }
 
 export interface IngredientConversionItem {
   index: number;
   category: IngredientCategory;
   recipe_name: string;
+  recipe_color_lovibond?: number | null;
   amount_display: string;
   match_status: 'exact_inventory' | 'close_inventory_match' | 'no_inventory_match';
   matched_inventory_id?: string | null;
   matched_inventory_name?: string | null;
+  matched_inventory_color_lovibond?: number | null;
   recommended_inventory_id?: string | null;
   recommended_inventory_name?: string | null;
+  recommended_inventory_color_lovibond?: number | null;
   recommended_vendor_url?: string | null;
   recommended_vendor_name?: string | null;
   recommended_vendor_title?: string | null;
+  recommended_vendor_color_lovibond?: number | null;
   vendor_candidates: VendorSearchHit[];
   reasoning: string;
 }
@@ -483,6 +548,7 @@ export const api = {
   patchInventoryUserFields: (
     id: string,
     payload: {
+      name?: string;
       quantity?: number;
       location_text?: string;
       reorder_threshold?: number | null;

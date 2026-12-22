@@ -87,8 +87,15 @@ export function RecipesPage() {
                     <SrmSwatch srm={r.color_srm} />
                     <div className="min-w-0 flex-1">
                       <div className="font-semibold text-slate-100 truncate">{r.name}</div>
-                      <div className="text-xs text-slate-400 truncate">
-                        {r.style_name || 'Custom Style'} · {formatVolume(r.batch_size_ml, prefs)}
+                      <div className="text-xs text-slate-400 truncate flex items-center gap-1.5">
+                        {r.recipe_spec.bjcp_style?.code && (
+                          <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 shrink-0">
+                            {r.recipe_spec.bjcp_style.code}
+                          </span>
+                        )}
+                        <span className="truncate">
+                          {r.recipe_spec.bjcp_style?.name || r.style_name || 'Custom Style'} · {formatVolume(r.batch_size_ml, prefs)}
+                        </span>
                       </div>
                     </div>
                   </div>

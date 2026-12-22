@@ -13,6 +13,7 @@ from mcp.server.mcpserver import MCPServer
 from carson import __version__
 from carson.db import get_db, init_db, new_id, utc_now
 from carson.engine.brewing import calculate_recipe_summary, calculate_water_and_mash
+from carson.routers.settings import apply_water_equations_to_equipment, load_water_equations_settings
 from carson.engine.converter import convert_library_recipe_ingredients
 from carson.engine.units import (
     c_to_f,
@@ -471,12 +472,25 @@ def get_recipe_details(recipe_id: str, source: str = "recipes") -> types.CallToo
         if not row:
             return _err(f"Recipe '{recipe_id}' not found in '{source}'.")
         eq = _get_equipment_dict(conn, row["equipment_profile_id"] if source == "recipes" else None)
+        water_eq, is_custom = load_water_equations_settings(conn)
 
+    eq = apply_water_equations_to_equipment(eq, water_eq, is_custom)
     spec_dict = json.loads(row["recipe_spec_json"])
     eq["batch_size_ml"] = float(row["batch_size_ml"])
     eq["brewhouse_efficiency_pct"] = float(row["efficiency_pct"])
-    summary = calculate_recipe_summary(spec_dict, batch_size_ml=float(row["batch_size_ml"]), efficiency_pct=float(row["efficiency_pct"]))
-    water = calculate_water_and_mash(spec_dict, eq)
+    summary = calculate_recipe_summary(
+        spec_dict,
+        batch_size_ml=float(row["batch_size_ml"]),
+        efficiency_pct=float(row["efficiency_pct"]),
+        boil_off_rate_ml_hr=float(eq["boil_off_rate_ml_hr"]),
+        trub_chiller_loss_ml=float(eq["trub_chiller_loss_ml"]),
+    )
+    water = calculate_water_and_mash(
+        spec_dict,
+        eq,
+        grain_temp_c=water_eq.grain_temp_c,
+        strike_temp_constant=water_eq.strike_temp_constant,
+    )
 
     return _ok(
         {

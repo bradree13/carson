@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Plus, Save, Scale, Trash2 } from 'lucide-react';
+import { ArrowLeft, Plus, Save, Trash2 } from 'lucide-react';
 import { api, RecipeCalculationResult, RecipeSpec } from '../api/client';
 import { SrmSwatch } from '../components/SrmSwatch';
 import {
@@ -56,7 +56,6 @@ export function RecipeEditorPage() {
   const [notes, setNotes] = useState('');
   const [spec, setSpec] = useState<RecipeSpec>(EMPTY_SPEC);
   const [calc, setCalc] = useState<RecipeCalculationResult | null>(null);
-  const [scaleGal, setScaleGal] = useState('10');
 
   useEffect(() => {
     if (existing) {
@@ -116,18 +115,7 @@ export function RecipeEditorPage() {
       qc.invalidateQueries({ queryKey: ['recipes'] });
       qc.invalidateQueries({ queryKey: ['recipe', saved.id] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
-      if (isNew) navigate(`/recipes/${saved.id}`, { replace: true });
-    },
-  });
-
-  const scaleMut = useMutation({
-    mutationFn: () =>
-      api.scaleRecipe(id!, {
-        target_batch_size_ml: prefs.unit_system === 'metric' ? parseFloat(scaleGal) * 1000 : galToMl(parseFloat(scaleGal)),
-      }),
-    onSuccess: (scaled) => {
-      qc.invalidateQueries({ queryKey: ['recipe', scaled.id] });
-      qc.invalidateQueries({ queryKey: ['recipes'] });
+      navigate(`/recipes/${saved.id}`, { replace: isNew });
     },
   });
 
@@ -143,8 +131,11 @@ export function RecipeEditorPage() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <button onClick={() => navigate('/recipes')} className="inline-flex items-center gap-1.5 text-sm text-slate-400 hover:text-white">
-          <ArrowLeft className="w-4 h-4" /> Back to My Recipes
+        <button
+          onClick={() => navigate(isNew ? '/recipes' : `/recipes/${id}`)}
+          className="inline-flex items-center gap-1.5 text-sm text-slate-400 hover:text-white"
+        >
+          <ArrowLeft className="w-4 h-4" /> {isNew ? 'Back to My Recipes' : 'Back to Recipe Detail'}
         </button>
         <div className="flex items-center gap-2">
           {!isNew && (
@@ -187,9 +178,8 @@ export function RecipeEditorPage() {
         )}
       </div>
 
-      {/* Metadata & Scaling */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+      {/* Metadata */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
           <div>
             <label className="block text-xs text-slate-400 mb-1">Recipe Name</label>
             <input value={name} onChange={(e) => setName(e.target.value)} className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl" />
@@ -246,37 +236,6 @@ export function RecipeEditorPage() {
               <input type="number" step="5" value={boilTimeMin} onChange={(e) => setBoilTimeMin(parseInt(e.target.value) || 60)} className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl font-mono" />
             </div>
           </div>
-        </div>
-
-        {/* Scale Recipe Card */}
-        {!isNew && (
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col justify-between space-y-3">
-            <div>
-              <h3 className="font-semibold text-sm flex items-center gap-1.5">
-                <Scale className="w-4 h-4 text-amber-400" /> Scale Recipe Volume
-              </h3>
-              <p className="text-xs text-slate-400 mt-1">
-                Proportionally scale all fermentables, hops, yeast, and miscs to a new target volume.
-              </p>
-            </div>
-            <div className="flex gap-2">
-              <input
-                type="number"
-                step="0.5"
-                value={scaleGal}
-                onChange={(e) => setScaleGal(e.target.value)}
-                className="w-24 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl font-mono text-sm"
-              />
-              <button
-                onClick={() => scaleMut.mutate()}
-                disabled={scaleMut.isPending}
-                className="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm font-semibold"
-              >
-                Scale to {scaleGal} {prefs.unit_system === 'metric' ? 'L' : 'gal'}
-              </button>
-            </div>
-          </div>
-        )}
       </div>
 
       {/* Fermentables */}
@@ -296,6 +255,14 @@ export function RecipeEditorPage() {
           </button>
         </div>
         <div className="space-y-2">
+          {spec.fermentables.length > 0 && (
+            <div className="grid grid-cols-12 gap-2 px-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+              <span className="col-span-5">Grain / Malt</span>
+              <span className="col-span-3">Amount ({prefs.unit_system === 'metric' ? 'kg' : 'lb'})</span>
+              <span className="col-span-3">Color (°L)</span>
+              <span className="col-span-1" />
+            </div>
+          )}
           {spec.fermentables.map((f, idx) => (
             <div key={idx} className="grid grid-cols-12 gap-2 items-center">
               <input
@@ -361,6 +328,16 @@ export function RecipeEditorPage() {
           </button>
         </div>
         <div className="space-y-2">
+          {spec.hops.length > 0 && (
+            <div className="grid grid-cols-12 gap-2 px-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+              <span className="col-span-4">Hop Variety</span>
+              <span className="col-span-2">Amount ({prefs.unit_system === 'metric' || prefs.hop_unit === 'g' ? 'g' : 'oz'})</span>
+              <span className="col-span-2">AA %</span>
+              <span className="col-span-2">Use</span>
+              <span className="col-span-1">Min</span>
+              <span className="col-span-1" />
+            </div>
+          )}
           {spec.hops.map((h, idx) => (
             <div key={idx} className="grid grid-cols-12 gap-2 items-center">
               <input
@@ -449,6 +426,14 @@ export function RecipeEditorPage() {
               <Plus className="w-3.5 h-3.5" /> Add Yeast
             </button>
           </div>
+          {spec.yeasts.length > 0 && (
+            <div className="grid grid-cols-12 gap-2 px-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+              <span className="col-span-6">Yeast Strain</span>
+              <span className="col-span-2">Pkg</span>
+              <span className="col-span-3">Attenuation (%)</span>
+              <span className="col-span-1" />
+            </div>
+          )}
           {spec.yeasts.map((y, idx) => (
             <div key={idx} className="grid grid-cols-12 gap-2 items-center">
               <input
@@ -493,6 +478,13 @@ export function RecipeEditorPage() {
 
         <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
           <h2 className="font-semibold">Mash & Fermentation Targets</h2>
+          {spec.mash_steps.length > 0 && (
+            <div className="grid grid-cols-3 gap-2 px-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+              <span>Step Name</span>
+              <span>Temp ({prefs.unit_system === 'metric' ? '°C' : '°F'})</span>
+              <span>Time (min)</span>
+            </div>
+          )}
           {spec.mash_steps.map((m, idx) => (
             <div key={idx} className="grid grid-cols-3 gap-2 text-sm">
               <input

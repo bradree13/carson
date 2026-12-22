@@ -46,6 +46,7 @@ export function InventoryDetailPage() {
     enabled: Boolean(id),
   });
 
+  const [editName, setEditName] = useState('');
   const [displayQty, setDisplayQty] = useState('0');
   const [locationText, setLocationText] = useState('');
   const [notes, setNotes] = useState('');
@@ -69,6 +70,7 @@ export function InventoryDetailPage() {
           : gToLb(item.quantity).toFixed(2),
       );
     }
+    setEditName(item.name || '');
     setLocationText(item.location_text || '');
     setNotes(item.notes || '');
   }, [item, prefs]);
@@ -95,17 +97,20 @@ export function InventoryDetailPage() {
         }
       }
       return api.patchInventoryUserFields(id!, {
+        name: editName.trim(),
         quantity: canonical,
         location_text: locationText,
         notes,
       });
     },
     onSuccess: () => {
-      setStatusMsg('Saved quantity and storage location.');
+      setStatusMsg('Saved ingredient name, quantity, and storage location.');
       setTimeout(() => setStatusMsg(null), 2500);
       qc.invalidateQueries({ queryKey: ['inventory-item', id] });
       qc.invalidateQueries({ queryKey: ['inventory-tx', id] });
       qc.invalidateQueries({ queryKey: ['inventory'] });
+      qc.invalidateQueries({ queryKey: ['recipes'] });
+      qc.invalidateQueries({ queryKey: ['recipe'] });
     },
   });
 
@@ -283,7 +288,17 @@ export function InventoryDetailPage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-slate-800 text-sm">
+        <div className="pt-3 border-t border-slate-800 text-sm">
+          <label className="block text-xs text-slate-400 mb-1">Ingredient Name</label>
+          <input
+            value={editName}
+            onChange={(e) => setEditName(e.target.value)}
+            placeholder="Ingredient name"
+            className="w-full px-3 py-2.5 bg-slate-950 border border-slate-700 rounded-xl"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
           <div>
             <label className="block text-xs text-slate-400 mb-1">Exact Quantity ({qtyUnitLabel})</label>
             <input
@@ -318,8 +333,8 @@ export function InventoryDetailPage() {
 
         <button
           onClick={() => saveMut.mutate()}
-          disabled={saveMut.isPending}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm"
+          disabled={saveMut.isPending || !editName.trim()}
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-semibold text-sm"
         >
           <Save className="w-4 h-4" /> {saveMut.isPending ? 'Saving…' : 'Save Stock & Location'}
         </button>

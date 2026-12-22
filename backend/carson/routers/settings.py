@@ -11,15 +11,62 @@ from fastapi.responses import FileResponse
 
 from carson.config import get_db_path
 from carson.db import get_db, utc_now
-from carson.schemas import SettingsPayload
+from carson.schemas import SettingsPayload, WaterEquationsSettings
 
 router = APIRouter(prefix="/api/v1", tags=["settings"])
+
+
+def load_water_equations_settings(conn: sqlite3.Connection) -> tuple[WaterEquationsSettings, bool]:
+    """Return (WaterEquationsSettings, is_customized) from app_settings, falling back to default equipment profile."""
+    row = conn.execute("SELECT value_json FROM app_settings WHERE key = 'water_equations'").fetchone()
+    if row and row["value_json"]:
+        try:
+            return WaterEquationsSettings(**json.loads(row["value_json"])), True
+        except Exception:
+            pass
+
+    eq = conn.execute("SELECT * FROM equipment_profiles ORDER BY is_default DESC LIMIT 1").fetchone()
+    if eq:
+        return (
+            WaterEquationsSettings(
+                trub_chiller_loss_ml=float(eq["trub_chiller_loss_ml"]),
+                boil_off_rate_ml_hr=float(eq["boil_off_rate_ml_hr"]),
+                mash_tun_deadspace_ml=float(eq["mash_tun_deadspace_ml"]),
+                grain_absorption_ml_g=float(eq["grain_absorption_ml_g"]),
+                water_to_grist_ml_g=float(eq["water_to_grist_ml_g"]),
+                grain_temp_c=20.0,
+                strike_temp_constant=0.2,
+                sparge_temp_c=float(eq["default_sparge_temp_c"]),
+                no_sparge=bool(eq["no_sparge"]),
+            ),
+            False,
+        )
+    return WaterEquationsSettings(), False
+
+
+def apply_water_equations_to_equipment(
+    eq: dict,
+    water_eq: WaterEquationsSettings,
+    is_customized: bool,
+) -> dict:
+    """Apply saved water equation settings onto an equipment profile dict for water/mash calculation."""
+    out = dict(eq)
+    if is_customized:
+        out["trub_chiller_loss_ml"] = water_eq.trub_chiller_loss_ml
+        out["boil_off_rate_ml_hr"] = water_eq.boil_off_rate_ml_hr
+        out["mash_tun_deadspace_ml"] = water_eq.mash_tun_deadspace_ml
+        out["grain_absorption_ml_g"] = water_eq.grain_absorption_ml_g
+        out["water_to_grist_ml_g"] = water_eq.water_to_grist_ml_g
+        out["default_sparge_temp_c"] = water_eq.sparge_temp_c
+        out["no_sparge"] = water_eq.no_sparge
+    return out
 
 
 @router.get("/settings", response_model=SettingsPayload)
 def get_settings() -> SettingsPayload:
     with get_db() as conn:
         rows = conn.execute("SELECT key, value_json FROM app_settings").fetchall()
+        water_eq, _ = load_water_equations_settings(conn)
     data = {r["key"]: json.loads(r["value_json"]) for r in rows}
 
     # Never expose raw Brewfather API key back to browser JS
@@ -32,6 +79,7 @@ def get_settings() -> SettingsPayload:
         units=data.get("units") or {"unit_system": "imperial", "hop_unit": "oz", "color_unit": "lovibond", "gravity_unit": "sg"},
         brewery=data.get("brewery") or {"name": "Big Trees Brewing", "default_author": "Big Trees Brewing"},
         brewfather=bf,
+        water_equations=water_eq,
     )
 
 
@@ -62,6 +110,15 @@ def update_settings(payload: SettingsPayload) -> SettingsPayload:
                 ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at
                 """,
                 (json.dumps(new_bf), now),
+            )
+
+        if payload.water_equations is not None:
+            conn.execute(
+                """
+                INSERT INTO app_settings (key, value_json, updated_at) VALUES ('water_equations', ?, ?)
+                ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at
+                """,
+                (json.dumps(payload.water_equations.model_dump()), now),
             )
     return get_settings()
 

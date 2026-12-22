@@ -14,6 +14,7 @@ from carson.engine.units import (
 )
 from carson.importers.malt_lookup import guess_malt_specs
 from carson.schemas import (
+    BjcpStyle,
     FermentationStep,
     InventoryItemIn,
     LibraryRecipeIn,
@@ -23,6 +24,7 @@ from carson.schemas import (
     RecipeMisc,
     RecipeSpec,
     RecipeYeast,
+    WaterProfile,
 )
 
 BREWFATHER_API_BASE = "https://api.brewfather.app/v2"
@@ -52,6 +54,97 @@ def _map_fermentable_type(raw_type: str) -> str:
     if "adjunct" in low:
         return "adjunct"
     return "grain"
+
+
+def _to_float(val: Any) -> float | None:
+    if val is None or val == "":
+        return None
+    try:
+        return float(val)
+    except (ValueError, TypeError):
+        return None
+
+
+def _round_opt(val: float | None, digits: int = 1) -> float | None:
+    return round(val, digits) if val is not None else None
+
+
+def _parse_brewfather_water(water_obj: dict[str, Any] | None) -> WaterProfile | None:
+    if not isinstance(water_obj, dict) or not water_obj:
+        return None
+
+    target = water_obj.get("target") if isinstance(water_obj.get("target"), dict) else None
+    source = water_obj.get("source") if isinstance(water_obj.get("source"), dict) else None
+    total = water_obj.get("total") if isinstance(water_obj.get("total"), dict) else None
+    mash = water_obj.get("mash") if isinstance(water_obj.get("mash"), dict) else None
+
+    # Prefer total adjusted brewing water chemistry, then target, mash, source
+    chem = None
+    for cand in (total, target, mash, source):
+        if cand and any(_to_float(cand.get(k)) is not None for k in ("calcium", "magnesium", "sodium", "chloride", "sulfate", "bicarbonate")):
+            chem = cand
+            break
+
+    mash_ph = _to_float(water_obj.get("mashPh"))
+    name = str((target or {}).get("name") or (chem or {}).get("name") or (source or {}).get("name") or "").strip()
+    source_name = str((source or {}).get("name") or "").strip()
+
+    if not chem and mash_ph is None and not name:
+        return None
+
+    ca = _to_float((chem or {}).get("calcium"))
+    mg = _to_float((chem or {}).get("magnesium"))
+    na = _to_float((chem or {}).get("sodium"))
+    cl = _to_float((chem or {}).get("chloride"))
+    so4 = _to_float((chem or {}).get("sulfate"))
+    hco3 = _to_float((chem or {}).get("bicarbonate"))
+    ph = _to_float((chem or {}).get("ph"))
+    ratio = _to_float((chem or {}).get("soClRatio"))
+    if ratio is None and so4 is not None and cl is not None and cl > 0:
+        ratio = round(so4 / cl, 2)
+
+    return WaterProfile(
+        name=name,
+        source_name=source_name,
+        calcium_ppm=_round_opt(ca, 1),
+        magnesium_ppm=_round_opt(mg, 1),
+        sodium_ppm=_round_opt(na, 1),
+        chloride_ppm=_round_opt(cl, 1),
+        sulfate_ppm=_round_opt(so4, 1),
+        bicarbonate_ppm=_round_opt(hco3, 1),
+        ph=_round_opt(ph, 2),
+        mash_ph=_round_opt(mash_ph, 2),
+        so4_cl_ratio=_round_opt(ratio, 2),
+    )
+
+
+def _parse_brewfather_style(style_obj: dict[str, Any] | None) -> BjcpStyle | None:
+    if not isinstance(style_obj, dict) or not style_obj:
+        return None
+    name = str(style_obj.get("name") or "").strip()
+    category = str(style_obj.get("category") or "").strip()
+    cat_num = str(style_obj.get("categoryNumber") or "").strip()
+    letter = str(style_obj.get("styleLetter") or "").strip()
+    code = f"{cat_num}{letter}".strip() or str(style_obj.get("carbonationStyle") or "").strip()
+    guide = str(style_obj.get("styleGuide") or "").strip()
+    if not name and not code:
+        return None
+    return BjcpStyle(
+        code=code,
+        guide=guide,
+        name=name,
+        category=category,
+        og_min=_to_float(style_obj.get("ogMin")),
+        og_max=_to_float(style_obj.get("ogMax")),
+        fg_min=_to_float(style_obj.get("fgMin")),
+        fg_max=_to_float(style_obj.get("fgMax")),
+        ibu_min=_to_float(style_obj.get("ibuMin")),
+        ibu_max=_to_float(style_obj.get("ibuMax")),
+        abv_min=_to_float(style_obj.get("abvMin")),
+        abv_max=_to_float(style_obj.get("abvMax")),
+        color_srm_min=_to_float(style_obj.get("colorMin")),
+        color_srm_max=_to_float(style_obj.get("colorMax")),
+    )
 
 
 def parse_brewfather_recipe(data: dict[str, Any]) -> LibraryRecipeIn:
@@ -125,17 +218,22 @@ def parse_brewfather_recipe(data: dict[str, Any]) -> LibraryRecipeIn:
 
     miscs: list[RecipeMisc] = []
     for m in data.get("miscs") or []:
-        unit_str = str(m.get("unit") or "g").lower()
+        raw_unit = str(m.get("unit") or "g").strip()
+        unit_str = raw_unit.lower()
         amt = float(m.get("amount") or 0.0)
+        display_unit = raw_unit
         if unit_str in ("kg",):
             unit_kind = "mass_g"
             amt = kg_to_g(amt)
+            display_unit = "g"
         elif unit_str in ("g", "gram", "grams"):
             unit_kind = "mass_g"
+            display_unit = "g"
         elif unit_str in ("ml", "l"):
             unit_kind = "volume_ml"
             if unit_str == "l":
                 amt = l_to_ml(amt)
+            display_unit = "ml"
         else:
             unit_kind = "count"
         miscs.append(
@@ -143,18 +241,24 @@ def parse_brewfather_recipe(data: dict[str, Any]) -> LibraryRecipeIn:
                 name=(m.get("name") or "Unknown Misc").strip(),
                 amount=round(amt, 2),
                 unit_kind=unit_kind,  # type: ignore[arg-type]
+                unit=display_unit,
                 use=str(m.get("use") or "boil").lower(),
                 time_min=float(m["time"]) if m.get("time") is not None else None,
+                time_is_days=bool(m.get("timeIsDays") or False),
                 type=str(m.get("type") or "other").lower(),
             )
         )
 
     mash_steps: list[MashStep] = []
     mash_obj = data.get("mash") or {}
-    for st in mash_obj.get("steps") or []:
+    mash_profile_name = str(mash_obj.get("name") or "").strip() if isinstance(mash_obj, dict) else ""
+    for idx, st in enumerate(mash_obj.get("steps") or [] if isinstance(mash_obj, dict) else []):
+        step_name = str(st.get("name") or "").strip() or (
+            "Mash Step" if idx == 0 else f"Step {idx + 1}"
+        )
         mash_steps.append(
             MashStep(
-                name=str(st.get("name") or "Mash Step"),
+                name=step_name,
                 step_type=str(st.get("type") or "temperature").lower(),
                 target_temp_c=float(st.get("stepTemp") or 66.7),
                 duration_min=int(st.get("stepTime") or 60),
@@ -165,10 +269,11 @@ def parse_brewfather_recipe(data: dict[str, Any]) -> LibraryRecipeIn:
 
     ferm_steps: list[FermentationStep] = []
     ferm_obj = data.get("fermentation") or {}
-    for st in ferm_obj.get("steps") or []:
+    ferm_profile_name = str(ferm_obj.get("name") or "").strip() if isinstance(ferm_obj, dict) else ""
+    for st in ferm_obj.get("steps") or [] if isinstance(ferm_obj, dict) else []:
         ferm_steps.append(
             FermentationStep(
-                name=str(st.get("type") or "Primary"),
+                name=str(st.get("name") or st.get("type") or "Primary").strip() or "Primary",
                 target_temp_c=float(st.get("stepTemp") or 20.0),
                 duration_days=int(st.get("stepTime") or 14),
             )
@@ -177,7 +282,9 @@ def parse_brewfather_recipe(data: dict[str, Any]) -> LibraryRecipeIn:
         primary_temp = float(data.get("primaryTemp") or 20.0)
         ferm_steps = [FermentationStep(name="Primary", target_temp_c=primary_temp, duration_days=14)]
 
+    water_profile = _parse_brewfather_water(data.get("water"))
     style_obj = data.get("style") or {}
+    bjcp_style = _parse_brewfather_style(style_obj)
     tags = data.get("tags") or []
     if not isinstance(tags, list):
         tags = []
@@ -199,8 +306,12 @@ def parse_brewfather_recipe(data: dict[str, Any]) -> LibraryRecipeIn:
             hops=hops,
             yeasts=yeasts,
             miscs=miscs,
+            mash_profile_name=mash_profile_name,
             mash_steps=mash_steps,
+            fermentation_profile_name=ferm_profile_name,
             fermentation_steps=ferm_steps,
+            water_profile=water_profile,
+            bjcp_style=bjcp_style,
             boil_time_min=boil_time,
             carbonation_vol_co2=float(data.get("carbonation") or 2.4),
         ),
@@ -285,17 +396,21 @@ def parse_beerxml_recipes(xml_content: str) -> list[LibraryRecipeIn]:
         for m in r.findall("./MISCS/MISC"):
             amt = num(m, "AMOUNT", 0.0)
             is_weight = txt(m, "AMOUNT_IS_WEIGHT", "TRUE").upper() == "TRUE"
+            use_val = txt(m, "USE", "Boil").lower()
             miscs.append(
                 RecipeMisc(
                     name=txt(m, "NAME", "Misc"),
                     amount=round(kg_to_g(amt) if is_weight else l_to_ml(amt), 2),
                     unit_kind="mass_g" if is_weight else "volume_ml",
-                    use=txt(m, "USE", "Boil").lower(),
+                    unit="g" if is_weight else "ml",
+                    use=use_val,
                     time_min=num(m, "TIME", 0.0) or None,
                     type=txt(m, "TYPE", "Other").lower(),
                 )
             )
 
+        mash_el = r.find("MASH")
+        mash_profile_name = txt(mash_el, "NAME", "") if mash_el is not None else ""
         mash_steps: list[MashStep] = []
         for st in r.findall("./MASH/MASH_STEPS/MASH_STEP"):
             mash_steps.append(
@@ -312,10 +427,70 @@ def parse_beerxml_recipes(xml_content: str) -> list[LibraryRecipeIn]:
         ferm_temp = num(r, "PRIMARY_TEMP", 20.0)
         ferm_days = int(num(r, "PRIMARY_AGE", 14))
         ferm_steps = [FermentationStep(name="Primary", target_temp_c=ferm_temp, duration_days=ferm_days)]
+        sec_days = int(num(r, "SECONDARY_AGE", 0))
+        if sec_days > 0:
+            ferm_steps.append(
+                FermentationStep(
+                    name="Secondary",
+                    target_temp_c=num(r, "SECONDARY_TEMP", ferm_temp),
+                    duration_days=sec_days,
+                )
+            )
+        tert_days = int(num(r, "TERTIARY_AGE", 0))
+        if tert_days > 0:
+            ferm_steps.append(
+                FermentationStep(
+                    name="Tertiary",
+                    target_temp_c=num(r, "TERTIARY_TEMP", ferm_temp),
+                    duration_days=tert_days,
+                )
+            )
+
+        water_profile: WaterProfile | None = None
+        water_el = r.find("./WATERS/WATER")
+        if water_el is not None:
+            ca = _to_float(txt(water_el, "CALCIUM", ""))
+            mg = _to_float(txt(water_el, "MAGNESIUM", ""))
+            na = _to_float(txt(water_el, "SODIUM", ""))
+            cl = _to_float(txt(water_el, "CHLORIDE", ""))
+            so4 = _to_float(txt(water_el, "SULFATE", ""))
+            hco3 = _to_float(txt(water_el, "BICARBONATE", ""))
+            ph = _to_float(txt(water_el, "PH", ""))
+            ratio = round(so4 / cl, 2) if (so4 is not None and cl is not None and cl > 0) else None
+            water_profile = WaterProfile(
+                name=txt(water_el, "NAME", ""),
+                calcium_ppm=_round_opt(ca, 1),
+                magnesium_ppm=_round_opt(mg, 1),
+                sodium_ppm=_round_opt(na, 1),
+                chloride_ppm=_round_opt(cl, 1),
+                sulfate_ppm=_round_opt(so4, 1),
+                bicarbonate_ppm=_round_opt(hco3, 1),
+                ph=_round_opt(ph, 2),
+                so4_cl_ratio=ratio,
+            )
 
         style_el = r.find("STYLE")
         style_name = txt(style_el, "NAME", "") if style_el is not None else ""
         style_cat = txt(style_el, "CATEGORY", "") if style_el is not None else ""
+        bjcp_style: BjcpStyle | None = None
+        if style_el is not None and (style_name or txt(style_el, "CATEGORY_NUMBER", "")):
+            code = f"{txt(style_el, 'CATEGORY_NUMBER', '')}{txt(style_el, 'STYLE_LETTER', '')}".strip()
+            bjcp_style = BjcpStyle(
+                code=code,
+                guide=txt(style_el, "STYLE_GUIDE", ""),
+                name=style_name,
+                category=style_cat,
+                og_min=_to_float(txt(style_el, "OG_MIN", "")),
+                og_max=_to_float(txt(style_el, "OG_MAX", "")),
+                fg_min=_to_float(txt(style_el, "FG_MIN", "")),
+                fg_max=_to_float(txt(style_el, "FG_MAX", "")),
+                ibu_min=_to_float(txt(style_el, "IBU_MIN", "")),
+                ibu_max=_to_float(txt(style_el, "IBU_MAX", "")),
+                abv_min=_to_float(txt(style_el, "ABV_MIN", "")),
+                abv_max=_to_float(txt(style_el, "ABV_MAX", "")),
+                color_srm_min=_to_float(txt(style_el, "COLOR_MIN", "")),
+                color_srm_max=_to_float(txt(style_el, "COLOR_MAX", "")),
+            )
 
         results.append(
             LibraryRecipeIn(
@@ -334,8 +509,11 @@ def parse_beerxml_recipes(xml_content: str) -> list[LibraryRecipeIn]:
                     hops=hops,
                     yeasts=yeasts,
                     miscs=miscs,
+                    mash_profile_name=mash_profile_name,
                     mash_steps=mash_steps,
                     fermentation_steps=ferm_steps,
+                    water_profile=water_profile,
+                    bjcp_style=bjcp_style,
                     boil_time_min=boil_time,
                     carbonation_vol_co2=num(r, "CARBONATION", 2.4),
                 ),
@@ -427,10 +605,124 @@ def _parse_beerjson_recipe(r: dict[str, Any]) -> LibraryRecipeIn:
             )
         )
 
+    miscs: list[RecipeMisc] = []
+    for m in ingredients.get("miscellaneous_additions") or []:
+        amt = m.get("amount") or {}
+        a_val = float(amt.get("value") or 0.0)
+        a_unit = str(amt.get("unit") or "g").strip()
+        u_low = a_unit.lower()
+        if u_low == "kg":
+            unit_kind, a_val, a_unit = "mass_g", kg_to_g(a_val), "g"
+        elif u_low == "g":
+            unit_kind = "mass_g"
+        elif u_low in ("ml", "l"):
+            unit_kind = "volume_ml"
+            if u_low == "l":
+                a_val, a_unit = l_to_ml(a_val), "ml"
+        else:
+            unit_kind = "count"
+        timing = m.get("timing") or {}
+        dur = timing.get("duration") or {}
+        t_val = _to_float(dur.get("value"))
+        t_is_days = str(dur.get("unit") or "").lower().startswith("day")
+        miscs.append(
+            RecipeMisc(
+                name=str(m.get("name") or "Misc"),
+                amount=round(a_val, 2),
+                unit_kind=unit_kind,  # type: ignore[arg-type]
+                unit=a_unit,
+                use=str(timing.get("use") or "boil").lower(),
+                time_min=t_val,
+                time_is_days=t_is_days,
+                type=str(m.get("type") or "other").lower(),
+            )
+        )
+
+    mash_obj = r.get("mash") or {}
+    mash_profile_name = str(mash_obj.get("name") or "").strip() if isinstance(mash_obj, dict) else ""
+    mash_steps: list[MashStep] = []
+    for st in (mash_obj.get("mash_steps") or []) if isinstance(mash_obj, dict) else []:
+        t_obj = st.get("step_temperature") or {}
+        t_val = _to_float(t_obj.get("value")) or 66.7
+        if str(t_obj.get("unit") or "C").upper() == "F":
+            t_val = (t_val - 32.0) * 5.0 / 9.0
+        d_obj = st.get("step_time") or {}
+        d_val = int(_to_float(d_obj.get("value")) or 60)
+        mash_steps.append(
+            MashStep(
+                name=str(st.get("name") or "Mash Step"),
+                step_type=str(st.get("type") or "temperature").lower(),
+                target_temp_c=round(t_val, 2),
+                duration_min=d_val,
+            )
+        )
+    if not mash_steps:
+        mash_steps = [MashStep(name="Saccharification", target_temp_c=66.7, duration_min=60)]
+
+    ferm_obj = r.get("fermentation") or {}
+    ferm_profile_name = str(ferm_obj.get("name") or "").strip() if isinstance(ferm_obj, dict) else ""
+    ferm_steps: list[FermentationStep] = []
+    for st in (ferm_obj.get("fermentation_steps") or []) if isinstance(ferm_obj, dict) else []:
+        t_obj = st.get("start_temperature") or {}
+        t_val = _to_float(t_obj.get("value")) or 20.0
+        if str(t_obj.get("unit") or "C").upper() == "F":
+            t_val = (t_val - 32.0) * 5.0 / 9.0
+        d_obj = st.get("step_time") or {}
+        d_val = int(_to_float(d_obj.get("value")) or 14)
+        ferm_steps.append(
+            FermentationStep(
+                name=str(st.get("name") or "Primary"),
+                target_temp_c=round(t_val, 2),
+                duration_days=d_val,
+            )
+        )
+    if not ferm_steps:
+        ferm_steps = [FermentationStep(name="Primary", target_temp_c=20.0, duration_days=14)]
+
+    water_profile: WaterProfile | None = None
+    water_list = ingredients.get("water_additions") or []
+    if water_list and isinstance(water_list[0], dict):
+        w0 = water_list[0]
+        ca = _to_float((w0.get("calcium") or {}).get("value"))
+        mg = _to_float((w0.get("magnesium") or {}).get("value"))
+        na = _to_float((w0.get("sodium") or {}).get("value"))
+        cl = _to_float((w0.get("chloride") or {}).get("value"))
+        so4 = _to_float((w0.get("sulfate") or {}).get("value"))
+        hco3 = _to_float((w0.get("bicarbonate") or {}).get("value"))
+        ph = _to_float((w0.get("ph") or {}).get("value"))
+        ratio = round(so4 / cl, 2) if (so4 is not None and cl is not None and cl > 0) else None
+        water_profile = WaterProfile(
+            name=str(w0.get("name") or ""),
+            calcium_ppm=_round_opt(ca, 1),
+            magnesium_ppm=_round_opt(mg, 1),
+            sodium_ppm=_round_opt(na, 1),
+            chloride_ppm=_round_opt(cl, 1),
+            sulfate_ppm=_round_opt(so4, 1),
+            bicarbonate_ppm=_round_opt(hco3, 1),
+            ph=_round_opt(ph, 2),
+            so4_cl_ratio=ratio,
+        )
+
+    st_obj = r.get("style") or {}
+    st_name = str(st_obj.get("name") or "").strip()
+    st_cat = str(st_obj.get("category") or "").strip()
+    st_code = f"{st_obj.get('category_id') or ''}{st_obj.get('style_letter') or ''}".strip()
+    bjcp_style = (
+        BjcpStyle(
+            code=st_code,
+            guide=str(st_obj.get("style_guide") or "").strip(),
+            name=st_name,
+            category=st_cat,
+        )
+        if (st_name or st_code)
+        else None
+    )
+
     return LibraryRecipeIn(
         name=str(r.get("name") or "BeerJSON Recipe"),
         author=str(r.get("author") or ""),
-        style_name=str((r.get("style") or {}).get("name") or ""),
+        style_name=st_name,
+        style_category=st_cat,
         recipe_type=str(r.get("type") or "All Grain"),
         source_type="beerjson",
         batch_size_ml=round(batch_ml, 2),
@@ -440,8 +732,13 @@ def _parse_beerjson_recipe(r: dict[str, Any]) -> LibraryRecipeIn:
             fermentables=ferms,
             hops=hops,
             yeasts=yeasts,
-            mash_steps=[MashStep(name="Saccharification", target_temp_c=66.7, duration_min=60)],
-            fermentation_steps=[FermentationStep(name="Primary", target_temp_c=20.0, duration_days=14)],
+            miscs=miscs,
+            mash_profile_name=mash_profile_name,
+            mash_steps=mash_steps,
+            fermentation_profile_name=ferm_profile_name,
+            fermentation_steps=ferm_steps,
+            water_profile=water_profile,
+            bjcp_style=bjcp_style,
             boil_time_min=boil_min,
         ),
         notes=str(r.get("notes") or ""),

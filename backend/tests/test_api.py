@@ -110,3 +110,65 @@ def test_settings_masking_and_backup_download(client: TestClient):
     bak = client.get("/api/v1/backup/download")
     assert bak.status_code == 200
     assert bak.content.startswith(b"SQLite format 3")
+
+
+def test_water_equations_settings_defaults_and_live_calculation_override(client: TestClient):
+    s = client.get("/api/v1/settings")
+    assert s.status_code == 200
+    weq = s.json()["water_equations"]
+    assert weq["water_to_grist_ml_g"] == 2.8
+    assert weq["grain_absorption_ml_g"] == 1.0
+    assert weq["grain_temp_c"] == 20.0
+    assert weq["strike_temp_constant"] == 0.2
+    assert weq["no_sparge"] is False
+
+    calc_payload = {
+        "recipe_spec": {
+            "fermentables": [{"name": "2-Row", "amount_g": 4535.92, "color_lovibond": 2.0, "potential_sg": 1.037, "type": "grain"}],
+            "hops": [],
+            "yeasts": [],
+            "mash_steps": [{"name": "Saccharification", "step_type": "temperature", "target_temp_c": 66.7, "duration_min": 60}],
+            "boil_time_min": 60,
+        },
+        "batch_size_ml": 18927.06,
+        "efficiency_pct": 75.0,
+    }
+    before = client.post("/api/v1/recipes/calculate", json=calc_payload).json()
+    assert before["sparge_water_ml"] > 0
+
+    # Adjust water constants at same mash ratio: colder grain + higher strike constant raises strike temp
+    upd1 = client.put(
+        "/api/v1/settings",
+        json={
+            "units": s.json()["units"],
+            "brewery": s.json()["brewery"],
+            "brewfather": {},
+            "water_equations": {
+                **weq,
+                "boil_off_rate_ml_hr": 5000.0,
+                "grain_temp_c": 15.0,
+                "strike_temp_constant": 0.22,
+            },
+        },
+    )
+    assert upd1.status_code == 200
+    assert upd1.json()["water_equations"]["strike_temp_constant"] == 0.22
+    after1 = client.post("/api/v1/recipes/calculate", json=calc_payload).json()
+    assert after1["pre_boil_volume_ml"] > before["pre_boil_volume_ml"]
+    assert after1["strike_water_temp_c"] > before["strike_water_temp_c"]
+
+    # Enabling no_sparge moves all water into strike and zeroes sparge
+    upd2 = client.put(
+        "/api/v1/settings",
+        json={
+            "units": s.json()["units"],
+            "brewery": s.json()["brewery"],
+            "brewfather": {},
+            "water_equations": {**upd1.json()["water_equations"], "no_sparge": True},
+        },
+    )
+    assert upd2.status_code == 200
+    assert upd2.json()["water_equations"]["no_sparge"] is True
+    after2 = client.post("/api/v1/recipes/calculate", json=calc_payload).json()
+    assert after2["sparge_water_ml"] == 0.0
+    assert after2["strike_water_ml"] == after2["total_water_ml"]
