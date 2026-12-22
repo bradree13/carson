@@ -189,7 +189,7 @@ def list_recipes(
 
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     with get_db() as conn:
-        rows = conn.execute(f"SELECT * FROM recipes {where} ORDER BY updated_at DESC, name ASC", params).fetchall()
+        rows = conn.execute(f"SELECT * FROM recipes {where} ORDER BY LOWER(name) ASC, name ASC", params).fetchall()
         return [_row_to_recipe_out(conn, r) for r in rows]
 
 

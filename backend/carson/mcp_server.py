@@ -356,7 +356,7 @@ def search_recipe_library(
     with get_db() as conn:
         total = conn.execute(f"SELECT COUNT(*) FROM library_recipes {where}", params).fetchone()[0]
         rows = conn.execute(
-            f"SELECT id, name, author, style_name, source_type, batch_size_ml, og, fg, abv_pct, ibu, color_srm FROM library_recipes {where} ORDER BY updated_at DESC, name ASC LIMIT ? OFFSET ?",
+            f"SELECT id, name, author, style_name, source_type, batch_size_ml, og, fg, abv_pct, ibu, color_srm FROM library_recipes {where} ORDER BY LOWER(name) ASC, name ASC LIMIT ? OFFSET ?",
             [*params, limit, offset],
         ).fetchall()
         promoted = {
@@ -421,7 +421,7 @@ def list_my_recipes(
     with get_db() as conn:
         total = conn.execute(f"SELECT COUNT(*) FROM recipes {where}", params).fetchone()[0]
         rows = conn.execute(
-            f"SELECT * FROM recipes {where} ORDER BY updated_at DESC, name ASC LIMIT ? OFFSET ?",
+            f"SELECT * FROM recipes {where} ORDER BY LOWER(name) ASC, name ASC LIMIT ? OFFSET ?",
             [*params, limit, offset],
         ).fetchall()
         items = []

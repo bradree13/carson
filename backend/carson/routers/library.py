@@ -144,7 +144,7 @@ def list_library_recipes(
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     with get_db() as conn:
         rows = conn.execute(
-            f"SELECT * FROM library_recipes {where} ORDER BY updated_at DESC, name ASC",
+            f"SELECT * FROM library_recipes {where} ORDER BY LOWER(name) ASC, name ASC",
             params,
         ).fetchall()
         promoted = {
