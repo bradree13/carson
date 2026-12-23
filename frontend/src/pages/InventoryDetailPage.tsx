@@ -13,7 +13,7 @@ import {
   RefreshCw,
   Save,
 } from 'lucide-react';
-import { api } from '../api/client';
+import { api, IngredientCategory, InventoryItem } from '../api/client';
 import { QrLabelModal } from '../components/QrLabelModal';
 import {
   DEFAULT_UNITS,
@@ -47,6 +47,7 @@ export function InventoryDetailPage() {
   });
 
   const [editName, setEditName] = useState('');
+  const [editCategory, setEditCategory] = useState<IngredientCategory>('fermentable');
   const [displayQty, setDisplayQty] = useState('0');
   const [locationText, setLocationText] = useState('');
   const [notes, setNotes] = useState('');
@@ -71,9 +72,46 @@ export function InventoryDetailPage() {
       );
     }
     setEditName(item.name || '');
+    setEditCategory(item.category);
     setLocationText(item.location_text || '');
     setNotes(item.notes || '');
   }, [item, prefs]);
+
+  function unitKindForCategory(cat: IngredientCategory): InventoryItem['unit_kind'] {
+    if (!item || cat === item.category) return item?.unit_kind ?? 'mass_g';
+    if (cat === 'yeast') return 'count';
+    if (cat === 'fermentable' || cat === 'hop') return 'mass_g';
+    return item.unit_kind;
+  }
+
+  function canonicalFromDisplay(valStr: string, cat: IngredientCategory, uk: InventoryItem['unit_kind']): number {
+    const val = parseFloat(valStr) || 0;
+    if (uk === 'count') return val;
+    if (cat === 'hop') {
+      return prefs.unit_system === 'metric' || prefs.hop_unit === 'g' ? val : ozToG(val);
+    }
+    return prefs.unit_system === 'metric' ? val * 1000 : lbToG(val);
+  }
+
+  function displayFromCanonical(canonical: number, cat: IngredientCategory, uk: InventoryItem['unit_kind']): string {
+    if (uk === 'count') return String(canonical);
+    if (cat === 'hop') {
+      return prefs.unit_system === 'metric' || prefs.hop_unit === 'g'
+        ? String(Number(canonical.toFixed(2)))
+        : gToOz(canonical).toFixed(2);
+    }
+    return prefs.unit_system === 'metric' ? (canonical / 1000).toFixed(2) : gToLb(canonical).toFixed(2);
+  }
+
+  function handleCategoryChange(nextCat: IngredientCategory) {
+    const prevUk = unitKindForCategory(editCategory);
+    const nextUk = unitKindForCategory(nextCat);
+    if (prevUk === 'mass_g' && nextUk === 'mass_g') {
+      const grams = canonicalFromDisplay(displayQty, editCategory, prevUk);
+      setDisplayQty(displayFromCanonical(grams, nextCat, nextUk));
+    }
+    setEditCategory(nextCat);
+  }
 
   const adjustMut = useMutation({
     mutationFn: (delta: number) =>
@@ -87,24 +125,18 @@ export function InventoryDetailPage() {
 
   const saveMut = useMutation({
     mutationFn: () => {
-      const val = parseFloat(displayQty) || 0;
-      let canonical = val;
-      if (item && item.unit_kind !== 'count') {
-        if (item.category === 'hop') {
-          canonical = prefs.unit_system === 'metric' || prefs.hop_unit === 'g' ? val : ozToG(val);
-        } else {
-          canonical = prefs.unit_system === 'metric' ? val * 1000 : lbToG(val);
-        }
-      }
+      const effectiveUk = unitKindForCategory(editCategory);
+      const canonical = canonicalFromDisplay(displayQty, editCategory, effectiveUk);
       return api.patchInventoryUserFields(id!, {
         name: editName.trim(),
+        category: editCategory,
         quantity: canonical,
         location_text: locationText,
         notes,
       });
     },
     onSuccess: () => {
-      setStatusMsg('Saved ingredient name, quantity, and storage location.');
+      setStatusMsg('Saved ingredient details, quantity, and storage location.');
       setTimeout(() => setStatusMsg(null), 2500);
       qc.invalidateQueries({ queryKey: ['inventory-item', id] });
       qc.invalidateQueries({ queryKey: ['inventory-tx', id] });
@@ -139,12 +171,14 @@ export function InventoryDetailPage() {
           ? 500
           : lbToG(1);
 
+  const effectiveUnitKind = unitKindForCategory(editCategory);
+
   const qtyUnitLabel =
-    item.unit_kind === 'count'
-      ? item.category === 'yeast'
+    effectiveUnitKind === 'count'
+      ? editCategory === 'yeast'
         ? 'pkg'
         : 'units'
-      : item.category === 'hop'
+      : editCategory === 'hop'
         ? prefs.unit_system === 'metric' || prefs.hop_unit === 'g'
           ? 'grams'
           : 'oz'
@@ -288,14 +322,29 @@ export function InventoryDetailPage() {
           </div>
         </div>
 
-        <div className="pt-3 border-t border-slate-800 text-sm">
-          <label className="block text-xs text-slate-400 mb-1">Ingredient Name</label>
-          <input
-            value={editName}
-            onChange={(e) => setEditName(e.target.value)}
-            placeholder="Ingredient name"
-            className="w-full px-3 py-2.5 bg-slate-950 border border-slate-700 rounded-xl"
-          />
+        <div className="pt-3 border-t border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+          <div>
+            <label className="block text-xs text-slate-400 mb-1">Ingredient Name</label>
+            <input
+              value={editName}
+              onChange={(e) => setEditName(e.target.value)}
+              placeholder="Ingredient name"
+              className="w-full px-3 py-2.5 bg-slate-950 border border-slate-700 rounded-xl"
+            />
+          </div>
+          <div>
+            <label className="block text-xs text-slate-400 mb-1">Ingredient Type</label>
+            <select
+              value={editCategory}
+              onChange={(e) => handleCategoryChange(e.target.value as IngredientCategory)}
+              className="w-full px-3 py-2.5 bg-slate-950 border border-slate-700 rounded-xl"
+            >
+              <option value="fermentable">Fermentables</option>
+              <option value="hop">Hops</option>
+              <option value="yeast">Yeast</option>
+              <option value="misc">Misc</option>
+            </select>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">

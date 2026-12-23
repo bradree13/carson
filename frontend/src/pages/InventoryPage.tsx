@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import {
   api,
+  IngredientCategory,
   InventoryItem,
   SupplierProductPreview,
   VendorSearchHit,
@@ -644,18 +645,28 @@ function EditUserFieldsModal({
   })();
 
   const [editName, setEditName] = useState(item.name);
+  const [editCategory, setEditCategory] = useState<IngredientCategory>(item.category);
   const [displayQty, setDisplayQty] = useState(initialDisplayQty);
   const [locationText, setLocationText] = useState(item.location_text || '');
   const [notes, setNotes] = useState(item.notes || '');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [refreshMsg, setRefreshMsg] = useState<string | null>(null);
 
+  function unitKindForCategory(cat: IngredientCategory): InventoryItem['unit_kind'] {
+    if (cat === item.category) return item.unit_kind;
+    if (cat === 'yeast') return 'count';
+    if (cat === 'fermentable' || cat === 'hop') return 'mass_g';
+    return item.unit_kind;
+  }
+
+  const effectiveUnitKind = unitKindForCategory(editCategory);
+
   const qtyUnitLabel =
-    item.unit_kind === 'count'
-      ? item.category === 'yeast'
+    effectiveUnitKind === 'count'
+      ? editCategory === 'yeast'
         ? 'pkg'
         : 'units'
-      : item.category === 'hop'
+      : editCategory === 'hop'
         ? prefs.unit_system === 'metric' || prefs.hop_unit === 'g'
           ? 'grams'
           : 'oz'
@@ -663,19 +674,44 @@ function EditUserFieldsModal({
           ? 'kg'
           : 'lb';
 
-  function toCanonicalQty(): number {
-    const val = parseFloat(displayQty) || 0;
-    if (item.unit_kind === 'count') return val;
-    if (item.category === 'hop') {
+  function canonicalFromDisplay(valStr: string, cat: IngredientCategory, uk: InventoryItem['unit_kind']): number {
+    const val = parseFloat(valStr) || 0;
+    if (uk === 'count') return val;
+    if (cat === 'hop') {
       return prefs.unit_system === 'metric' || prefs.hop_unit === 'g' ? val : ozToG(val);
     }
     return prefs.unit_system === 'metric' ? val * 1000 : lbToG(val);
+  }
+
+  function displayFromCanonical(canonical: number, cat: IngredientCategory, uk: InventoryItem['unit_kind']): string {
+    if (uk === 'count') return String(canonical);
+    if (cat === 'hop') {
+      return prefs.unit_system === 'metric' || prefs.hop_unit === 'g'
+        ? String(Number(canonical.toFixed(2)))
+        : gToOz(canonical).toFixed(2);
+    }
+    return prefs.unit_system === 'metric' ? (canonical / 1000).toFixed(2) : gToLb(canonical).toFixed(2);
+  }
+
+  function handleCategoryChange(nextCat: IngredientCategory) {
+    const prevUk = effectiveUnitKind;
+    const nextUk = unitKindForCategory(nextCat);
+    if (prevUk === 'mass_g' && nextUk === 'mass_g') {
+      const grams = canonicalFromDisplay(displayQty, editCategory, prevUk);
+      setDisplayQty(displayFromCanonical(grams, nextCat, nextUk));
+    }
+    setEditCategory(nextCat);
+  }
+
+  function toCanonicalQty(): number {
+    return canonicalFromDisplay(displayQty, editCategory, effectiveUnitKind);
   }
 
   const saveMut = useMutation({
     mutationFn: () =>
       api.patchInventoryUserFields(item.id, {
         name: editName.trim(),
+        category: editCategory,
         quantity: toCanonicalQty(),
         location_text: locationText,
         notes,
@@ -695,6 +731,7 @@ function EditUserFieldsModal({
     mutationFn: () => api.refreshInventoryFromVendor(item.id),
     onSuccess: (refreshed) => {
       setEditName(refreshed.name);
+      setEditCategory(refreshed.category);
       setRefreshMsg('Refreshed ingredient name & characteristics from vendor website.');
       qc.invalidateQueries({ queryKey: ['inventory'] });
       qc.invalidateQueries({ queryKey: ['inventory-item', item.id] });
@@ -708,7 +745,7 @@ function EditUserFieldsModal({
         <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
           <div>
             <h2 className="font-bold text-lg">Edit Stock & Storage Location</h2>
-            <p className="text-xs text-slate-400">Name & specs are locked to {item.supplier_name}</p>
+            <p className="text-xs text-slate-400">Website specs &amp; link are locked to {item.supplier_name}</p>
           </div>
           <button onClick={onClose} className="p-2 text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
         </div>
@@ -717,7 +754,7 @@ function EditUserFieldsModal({
           {errorMsg && <div className="p-3 rounded-xl bg-rose-500/15 text-rose-300 text-xs">{errorMsg}</div>}
           {refreshMsg && <div className="p-3 rounded-xl bg-emerald-500/15 text-emerald-300 text-xs">{refreshMsg}</div>}
 
-          {/* Website Specs Card (Lovibond & Vendor Link locked; Ingredient Name editable) */}
+          {/* Website Specs Card (Lovibond & Vendor Link locked; Ingredient Name & Type editable) */}
           <div className="bg-slate-950 border border-slate-800 rounded-xl p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="text-[11px] text-slate-400 flex items-center gap-1">
@@ -754,6 +791,21 @@ function EditUserFieldsModal({
               placeholder="Ingredient name"
               className="w-full px-3 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-sm"
             />
+          </div>
+
+          {/* Editable Ingredient Type */}
+          <div>
+            <label className="block text-xs text-slate-300 mb-1">Ingredient Type</label>
+            <select
+              value={editCategory}
+              onChange={(e) => handleCategoryChange(e.target.value as IngredientCategory)}
+              className="w-full px-3 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-sm"
+            >
+              <option value="fermentable">Fermentables</option>
+              <option value="hop">Hops</option>
+              <option value="yeast">Yeast</option>
+              <option value="misc">Misc</option>
+            </select>
           </div>
 
           {/* Editable User Fields */}

@@ -107,7 +107,7 @@ export function DashboardPage() {
                     {v.status}
                   </span>
                 </div>
-                <div className="text-xs text-slate-400 mt-1 truncate">{v.name}</div>
+                <div className="text-xs text-slate-400 mt-1 truncate">{v.name || 'Empty'}</div>
               </div>
             ))}
           </div>
@@ -130,7 +130,7 @@ export function DashboardPage() {
                   </span>
                 </div>
                 <div className="text-xs text-slate-400 mt-1 truncate">
-                  {v.tap_slot ? `${v.tap_slot} · ` : ''}{v.name}
+                  {v.tap_slot ? (v.name ? `${v.tap_slot} · ${v.name}` : v.tap_slot) : (v.name || 'Empty')}
                 </div>
               </div>
             ))}

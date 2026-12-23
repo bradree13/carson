@@ -549,6 +549,7 @@ export const api = {
     id: string,
     payload: {
       name?: string;
+      category?: IngredientCategory;
       quantity?: number;
       location_text?: string;
       reorder_threshold?: number | null;

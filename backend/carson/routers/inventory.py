@@ -376,9 +376,10 @@ def _propagate_inventory_rename_to_recipes(
 @router.patch("/{item_id}", response_model=InventoryItemOut)
 def patch_inventory_user_fields(item_id: str, payload: InventoryUserPatchIn) -> InventoryItemOut:
     """
-    Update user-editable fields (Ingredient Name, Quantity on Hand, freeform Storage Location,
-    reorder threshold, best-before date, notes). Website-sourced specs (Lovibond, AA%, vendor URL)
-    remain locked. Renaming an ingredient automatically updates references in My Recipes.
+    Update user-editable fields (Ingredient Name, Ingredient Type/Category, Quantity on Hand,
+    freeform Storage Location, reorder threshold, best-before date, notes). Website-sourced specs
+    (Lovibond, AA%, vendor URL) remain locked. Renaming an ingredient automatically updates
+    references in My Recipes.
     """
     now = utc_now()
     with get_db() as conn:
@@ -388,6 +389,8 @@ def patch_inventory_user_fields(item_id: str, payload: InventoryUserPatchIn) -> 
 
         old_name = str(existing["name"])
         old_norm = str(existing["normalized_name"])
+        old_category = str(existing["category"])
+        old_unit_kind = str(existing["unit_kind"])
         if payload.name is not None:
             cleaned_name = payload.name.strip()
             if not cleaned_name:
@@ -396,6 +399,17 @@ def patch_inventory_user_fields(item_id: str, payload: InventoryUserPatchIn) -> 
         else:
             new_name = old_name
         new_norm = normalize_ingredient_name(new_name)
+
+        new_category = old_category if payload.category is None else payload.category
+        if new_category != old_category:
+            if new_category == "yeast":
+                new_unit_kind = "count"
+            elif new_category in ("fermentable", "hop"):
+                new_unit_kind = "mass_g"
+            else:
+                new_unit_kind = old_unit_kind
+        else:
+            new_unit_kind = old_unit_kind
 
         old_qty = float(existing["quantity"])
         new_qty = old_qty if payload.quantity is None else round(payload.quantity, 4)
@@ -411,12 +425,28 @@ def patch_inventory_user_fields(item_id: str, payload: InventoryUserPatchIn) -> 
         conn.execute(
             """
             UPDATE inventory_items SET
-                name=?, normalized_name=?, quantity=?, location_id=?, location_text=?,
+                name=?, normalized_name=?, category=?, unit_kind=?, quantity=?, location_id=?, location_text=?,
                 reorder_threshold=?, best_before_date=?, notes=?, updated_at=?
             WHERE id=?
             """,
-            (new_name, new_norm, new_qty, loc_id, loc_text, reorder, best_before, notes, now, item_id),
+            (new_name, new_norm, new_category, new_unit_kind, new_qty, loc_id, loc_text, reorder, best_before, notes, now, item_id),
         )
+        if new_category != old_category:
+            conn.execute(
+                """
+                UPDATE OR IGNORE ingredient_aliases
+                SET category = ?
+                WHERE inventory_item_id = ?
+                """,
+                (new_category, item_id),
+            )
+            conn.execute(
+                """
+                DELETE FROM ingredient_aliases
+                WHERE inventory_item_id = ? AND category != ?
+                """,
+                (item_id, new_category),
+            )
         if new_name != old_name:
             if old_norm and old_norm != new_norm:
                 conn.execute(
@@ -424,16 +454,25 @@ def patch_inventory_user_fields(item_id: str, payload: InventoryUserPatchIn) -> 
                     INSERT OR IGNORE INTO ingredient_aliases (id, alias_normalized, category, inventory_item_id)
                     VALUES (?, ?, ?, ?)
                     """,
-                    (new_id(), old_norm, existing["category"], item_id),
+                    (new_id(), old_norm, new_category, item_id),
                 )
             _propagate_inventory_rename_to_recipes(
                 conn,
                 item_id=item_id,
-                category=str(existing["category"]),
+                category=old_category,
                 old_norm=old_norm,
                 new_name=new_name,
                 now=now,
             )
+            if new_category != old_category:
+                _propagate_inventory_rename_to_recipes(
+                    conn,
+                    item_id=item_id,
+                    category=new_category,
+                    old_norm=old_norm,
+                    new_name=new_name,
+                    now=now,
+                )
         if abs(delta) > 1e-6:
             conn.execute(
                 """

@@ -43,7 +43,7 @@ class EquipmentProfileOut(EquipmentProfileIn):
 
 class VesselIn(BaseModel):
     vessel_code: str = Field(min_length=1)
-    name: str = Field(min_length=1)
+    name: str = ""
     vessel_type: VesselType
     capacity_ml: float = Field(gt=0)
     status: VesselStatus = "available"
@@ -497,6 +497,7 @@ class InventoryFromUrlIn(BaseModel):
 
 class InventoryUserPatchIn(BaseModel):
     name: str | None = Field(default=None, min_length=1)
+    category: IngredientCategory | None = None
     quantity: float | None = Field(default=None, ge=0)
     location_text: str | None = None
     reorder_threshold: float | None = None

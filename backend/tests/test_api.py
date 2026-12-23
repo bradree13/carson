@@ -172,3 +172,119 @@ def test_water_equations_settings_defaults_and_live_calculation_override(client:
     after2 = client.post("/api/v1/recipes/calculate", json=calc_payload).json()
     assert after2["sparge_water_ml"] == 0.0
     assert after2["strike_water_ml"] == after2["total_water_ml"]
+
+
+def test_vessel_edit_id_and_empty_or_recipe_description(client: TestClient):
+    vessels = client.get("/api/v1/vessels").json()
+    fv1 = next(v for v in vessels if v["vessel_code"] == "FV-1")
+    fv2 = next(v for v in vessels if v["vessel_code"] == "FV-2")
+
+    # Update ID and set description to a recipe name
+    upd = client.put(
+        f"/api/v1/vessels/{fv1['id']}",
+        json={
+            "vessel_code": "FV-1A",
+            "name": "Big Trees West Coast IPA",
+            "vessel_type": fv1["vessel_type"],
+            "capacity_ml": fv1["capacity_ml"],
+            "status": fv1["status"],
+            "tap_slot": fv1["tap_slot"],
+            "notes": fv1["notes"],
+        },
+    )
+    assert upd.status_code == 200
+    assert upd.json()["vessel_code"] == "FV-1A"
+    assert upd.json()["name"] == "Big Trees West Coast IPA"
+
+    # Clear description to empty string
+    cleared = client.put(
+        f"/api/v1/vessels/{fv1['id']}",
+        json={
+            "vessel_code": "FV-1A",
+            "name": "",
+            "vessel_type": fv1["vessel_type"],
+            "capacity_ml": fv1["capacity_ml"],
+            "status": fv1["status"],
+            "tap_slot": fv1["tap_slot"],
+            "notes": fv1["notes"],
+        },
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["name"] == ""
+
+    # Duplicate vessel_code on update returns 409 Conflict
+    dup = client.put(
+        f"/api/v1/vessels/{fv1['id']}",
+        json={
+            "vessel_code": fv2["vessel_code"],
+            "name": "",
+            "vessel_type": fv1["vessel_type"],
+            "capacity_ml": fv1["capacity_ml"],
+            "status": fv1["status"],
+            "tap_slot": fv1["tap_slot"],
+            "notes": fv1["notes"],
+        },
+    )
+    assert dup.status_code == 409
+
+    # Create vessel with empty description succeeds
+    created = client.post(
+        "/api/v1/vessels",
+        json={
+            "vessel_code": "KEG-99",
+            "name": "",
+            "vessel_type": "keg",
+            "capacity_ml": 18927.06,
+            "status": "available",
+            "notes": "",
+        },
+    )
+    assert created.status_code == 201
+    assert created.json()["vessel_code"] == "KEG-99"
+    assert created.json()["name"] == ""
+
+
+def test_inventory_patch_category_and_unit_kind(client: TestClient):
+    create_resp = client.post(
+        "/api/v1/inventory",
+        json={
+            "name": "Mystery Brewing Ingredient",
+            "category": "misc",
+            "quantity": 453.59,
+            "unit_kind": "mass_g",
+            "location_text": "Shelf A",
+            "supplier_name": "MoreBeer",
+            "supplier_url": "https://morebeer.com/products/mystery-brewing-ingredient",
+        },
+    )
+    assert create_resp.status_code == 201
+    item_id = create_resp.json()["id"]
+
+    # Switch misc -> fermentable
+    r1 = client.patch(f"/api/v1/inventory/{item_id}", json={"category": "fermentable"})
+    assert r1.status_code == 200
+    assert r1.json()["category"] == "fermentable"
+    assert r1.json()["unit_kind"] == "mass_g"
+
+    # Switch fermentable -> hop
+    r2 = client.patch(f"/api/v1/inventory/{item_id}", json={"category": "hop"})
+    assert r2.status_code == 200
+    assert r2.json()["category"] == "hop"
+    assert r2.json()["unit_kind"] == "mass_g"
+
+    # Switch hop -> yeast (switches unit_kind to count)
+    r3 = client.patch(f"/api/v1/inventory/{item_id}", json={"category": "yeast", "quantity": 3})
+    assert r3.status_code == 200
+    assert r3.json()["category"] == "yeast"
+    assert r3.json()["unit_kind"] == "count"
+    assert r3.json()["quantity"] == 3.0
+
+    # Verify it appears under category=yeast filter
+    yeast_items = client.get("/api/v1/inventory", params={"category": "yeast"}).json()
+    assert any(i["id"] == item_id for i in yeast_items)
+
+    # Switch yeast -> fermentable (restores unit_kind to mass_g)
+    r4 = client.patch(f"/api/v1/inventory/{item_id}", json={"category": "fermentable", "quantity": 907.18})
+    assert r4.status_code == 200
+    assert r4.json()["category"] == "fermentable"
+    assert r4.json()["unit_kind"] == "mass_g"

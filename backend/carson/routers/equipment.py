@@ -132,6 +132,9 @@ def list_vessels(vessel_type: str | None = None) -> list[VesselOut]:
 
 @router.post("/vessels", response_model=VesselOut, status_code=201)
 def create_vessel(payload: VesselIn) -> VesselOut:
+    cleaned_code = payload.vessel_code.strip()
+    if not cleaned_code:
+        raise HTTPException(status_code=422, detail="Vessel ID cannot be blank")
     vid = new_id()
     now = utc_now()
     try:
@@ -141,7 +144,7 @@ def create_vessel(payload: VesselIn) -> VesselOut:
                 INSERT INTO vessels (id, vessel_code, name, vessel_type, capacity_ml, status, tap_slot, notes, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (vid, payload.vessel_code.strip(), payload.name.strip(), payload.vessel_type, payload.capacity_ml, payload.status, payload.tap_slot, payload.notes, now, now),
+                (vid, cleaned_code, payload.name.strip(), payload.vessel_type, payload.capacity_ml, payload.status, payload.tap_slot, payload.notes, now, now),
             )
             row = conn.execute("SELECT * FROM vessels WHERE id = ?", (vid,)).fetchone()
     except sqlite3.IntegrityError as exc:
@@ -151,18 +154,24 @@ def create_vessel(payload: VesselIn) -> VesselOut:
 
 @router.put("/vessels/{vessel_id}", response_model=VesselOut)
 def update_vessel(vessel_id: str, payload: VesselIn) -> VesselOut:
+    cleaned_code = payload.vessel_code.strip()
+    if not cleaned_code:
+        raise HTTPException(status_code=422, detail="Vessel ID cannot be blank")
     now = utc_now()
-    with get_db() as conn:
-        cur = conn.execute(
-            """
-            UPDATE vessels SET vessel_code=?, name=?, vessel_type=?, capacity_ml=?, status=?, tap_slot=?, notes=?, updated_at=?
-            WHERE id=?
-            """,
-            (payload.vessel_code.strip(), payload.name.strip(), payload.vessel_type, payload.capacity_ml, payload.status, payload.tap_slot, payload.notes, now, vessel_id),
-        )
-        if cur.rowcount == 0:
-            raise HTTPException(status_code=404, detail="Vessel not found")
-        row = conn.execute("SELECT * FROM vessels WHERE id = ?", (vessel_id,)).fetchone()
+    try:
+        with get_db() as conn:
+            cur = conn.execute(
+                """
+                UPDATE vessels SET vessel_code=?, name=?, vessel_type=?, capacity_ml=?, status=?, tap_slot=?, notes=?, updated_at=?
+                WHERE id=?
+                """,
+                (cleaned_code, payload.name.strip(), payload.vessel_type, payload.capacity_ml, payload.status, payload.tap_slot, payload.notes, now, vessel_id),
+            )
+            if cur.rowcount == 0:
+                raise HTTPException(status_code=404, detail="Vessel not found")
+            row = conn.execute("SELECT * FROM vessels WHERE id = ?", (vessel_id,)).fetchone()
+    except sqlite3.IntegrityError as exc:
+        raise HTTPException(status_code=409, detail="Vessel code already exists") from exc
     return VesselOut(**dict(row))
 
 
