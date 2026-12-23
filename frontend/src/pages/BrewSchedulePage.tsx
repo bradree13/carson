@@ -55,12 +55,12 @@ function defaultNextBrewDate(): string {
   return getLocalDateIso(d);
 }
 
-function sortByDateDesc(entries: LocalDraftEntry[]): LocalDraftEntry[] {
-  return [...entries].sort((a, b) => (b.scheduled_brew_date || '').localeCompare(a.scheduled_brew_date || ''));
+function sortByDateAsc(entries: LocalDraftEntry[]): LocalDraftEntry[] {
+  return [...entries].sort((a, b) => (a.scheduled_brew_date || '').localeCompare(b.scheduled_brew_date || ''));
 }
 
 function toLocalDraftEntries(entries: ScheduledBatchEntry[]): LocalDraftEntry[] {
-  return sortByDateDesc(entries.map((e, idx) => ({
+  return sortByDateAsc(entries.map((e, idx) => ({
     key: e.id || e.client_temp_id || `saved-${idx}`,
     id: e.id ?? null,
     client_temp_id: e.client_temp_id ?? null,
@@ -293,7 +293,7 @@ export function BrewSchedulePage() {
       target_ibu: rec.ibu,
       target_color_srm: rec.color_srm,
     };
-    setDraftEntries((prev) => sortByDateDesc([...prev, nextEntry]));
+    setDraftEntries((prev) => sortByDateAsc([...prev, nextEntry]));
     setIsDirty(true);
     setToast(null);
   };
@@ -305,7 +305,7 @@ export function BrewSchedulePage() {
 
   const handleDateChange = (key: string, newDate: string) => {
     setDraftEntries((prev) =>
-      sortByDateDesc(prev.map((item) => (item.key === key ? { ...item, scheduled_brew_date: newDate } : item))),
+      sortByDateAsc(prev.map((item) => (item.key === key ? { ...item, scheduled_brew_date: newDate } : item))),
     );
     setIsDirty(true);
   };
@@ -512,7 +512,7 @@ export function BrewSchedulePage() {
                   <CalendarClock className="w-4 h-4 text-amber-400" />
                   Planned Brew Queue ({draftEntries.length})
                 </h2>
-                <span className="text-xs text-slate-400">Sorted by date (newest first)</span>
+                <span className="text-xs text-slate-400">Sorted by date (soonest first)</span>
               </div>
 
               {isLoading ? (

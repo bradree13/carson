@@ -219,11 +219,11 @@ def test_stage1_schedule_preview_save_reorder_past_brews_and_orders(client: Test
     assert pale_imp["net_remaining"] == -3500.0
     assert pale_imp["shortage_quantity"] == 3500.0
     assert pale_imp["has_shortage"] is True
-    # Newest date first: 2027-01-03 (4500g -> +1500g left), then 2026-12-27 (5000g -> -3500g)
-    assert pdata["current_schedule"][0]["scheduled_brew_date"] == "2027-01-03"
-    assert pdata["current_schedule"][1]["scheduled_brew_date"] == "2026-12-27"
+    # Soonest date first: 2026-12-27 (5000g -> +1000g left), then 2027-01-03 (4500g -> -3500g)
+    assert pdata["current_schedule"][0]["scheduled_brew_date"] == "2026-12-27"
+    assert pdata["current_schedule"][1]["scheduled_brew_date"] == "2027-01-03"
     assert pale_imp["contributions"][0]["causes_shortage"] is False
-    assert pale_imp["contributions"][0]["running_balance_after"] == 1500.0
+    assert pale_imp["contributions"][0]["running_balance_after"] == 1000.0
     assert pale_imp["contributions"][1]["causes_shortage"] is True
     assert pale_imp["contributions"][1]["running_balance_after"] == -3500.0
 
@@ -277,27 +277,27 @@ def test_stage1_schedule_preview_save_reorder_past_brews_and_orders(client: Test
     assert len(deleted.json()["past_brews"]) == 0
     assert len(deleted.json()["current_schedule"]) == 2
 
-    # 5. Verify Current Brew Schedule and All Batches both sort newest date at the top
+    # 5. Verify Current Brew Schedule and All Batches both sort soonest date at the top (ASC)
     b0 = deleted.json()["current_schedule"][0]
     b1 = deleted.json()["current_schedule"][1]
-    assert b0["scheduled_brew_date"] == "2027-01-03"
-    assert b1["scheduled_brew_date"] == "2026-12-27"
-    # Even if submitted out of date order, save keeps newest date at top
+    assert b0["scheduled_brew_date"] == "2026-12-27"
+    assert b1["scheduled_brew_date"] == "2027-01-03"
+    # Even if submitted out of date order, save keeps soonest date at top
     resaved = client.put(
         "/api/v1/schedule",
         json={
             "local_date": today,
             "entries": [
-                {"id": b1["id"], "recipe_id": b1["recipe_id"], "scheduled_brew_date": "2026-12-27", "schedule_order": 0},
-                {"id": b0["id"], "recipe_id": b0["recipe_id"], "scheduled_brew_date": "2027-01-03", "schedule_order": 1},
+                {"id": b1["id"], "recipe_id": b1["recipe_id"], "scheduled_brew_date": "2027-01-03", "schedule_order": 0},
+                {"id": b0["id"], "recipe_id": b0["recipe_id"], "scheduled_brew_date": "2026-12-27", "schedule_order": 1},
             ],
         },
     ).json()
-    assert resaved["current_schedule"][0]["scheduled_brew_date"] == "2027-01-03"
-    assert resaved["current_schedule"][1]["scheduled_brew_date"] == "2026-12-27"
+    assert resaved["current_schedule"][0]["scheduled_brew_date"] == "2026-12-27"
+    assert resaved["current_schedule"][1]["scheduled_brew_date"] == "2027-01-03"
     all_batches = client.get("/api/v1/batches").json()
-    assert all_batches[0]["scheduled_brew_date"] == "2027-01-03"
-    assert all_batches[1]["scheduled_brew_date"] == "2026-12-27" 
+    assert all_batches[0]["scheduled_brew_date"] == "2026-12-27"
+    assert all_batches[1]["scheduled_brew_date"] == "2027-01-03" 
 
     # 6. Generate Supplier-Grouped Order List from saved schedule
     orders_res = client.post(f"/api/v1/schedule/generate-orders?local_date={today}")

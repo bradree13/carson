@@ -81,8 +81,8 @@ export function BatchesHubPage() {
   }).sort((a, b) => {
     const da = (a.brewed_at?.slice(0, 10) || a.scheduled_brew_date || a.created_at.slice(0, 10));
     const db = (b.brewed_at?.slice(0, 10) || b.scheduled_brew_date || b.created_at.slice(0, 10));
-    const cmp = db.localeCompare(da);
-    return cmp !== 0 ? cmp : b.batch_number - a.batch_number;
+    const cmp = da.localeCompare(db);
+    return cmp !== 0 ? cmp : a.batch_number - b.batch_number;
   });
 
   const counts = {

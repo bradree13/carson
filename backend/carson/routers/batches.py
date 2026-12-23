@@ -52,9 +52,9 @@ def list_batches(
             SELECT * FROM batches
             WHERE {' AND '.join(where)}
             ORDER BY
-                COALESCE(SUBSTR(brewed_at, 1, 10), SUBSTR(scheduled_brew_date, 1, 10), SUBSTR(created_at, 1, 10)) DESC,
-                COALESCE(scheduled_brew_date, created_at) DESC,
-                batch_number DESC
+                COALESCE(SUBSTR(brewed_at, 1, 10), SUBSTR(scheduled_brew_date, 1, 10), SUBSTR(created_at, 1, 10)) ASC,
+                COALESCE(scheduled_brew_date, created_at) ASC,
+                batch_number ASC
             """,
             params,
         ).fetchall()
