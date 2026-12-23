@@ -35,16 +35,21 @@ def _load_approved_vendors() -> list[dict[str, Any]]:
     return [dict(r) for r in rows]
 
 def _get_reserved_map(conn: sqlite3.Connection) -> dict[str, float]:
+    from datetime import date
+
+    today_local = date.today().isoformat()
     rows = conn.execute(
         """
         SELECT bi.inventory_item_id, SUM(bi.required_quantity) AS total_reserved
         FROM batch_ingredients bi
         JOIN batches b ON b.id = bi.batch_id
         WHERE bi.inventory_item_id IS NOT NULL
-          AND b.status IN ('scheduled', 'converting', 'ready_to_prep')
+          AND b.status IN ('scheduled', 'ready_to_prep')
           AND b.inventory_deducted_at IS NULL
+          AND (b.scheduled_brew_date IS NULL OR b.scheduled_brew_date >= ?)
         GROUP BY bi.inventory_item_id
-        """
+        """,
+        (today_local,),
     ).fetchall()
     return {r["inventory_item_id"]: float(r["total_reserved"] or 0.0) for r in rows}
 

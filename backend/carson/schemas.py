@@ -514,3 +514,384 @@ class IngredientMappingChoice(BaseModel):
 class PromoteRecipeRequest(BaseModel):
     equipment_profile_id: str | None = None
     mappings: list[IngredientMappingChoice] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Module 4: Batches, Multi-Batch Brew Schedule & Supplier Order Lists
+# ---------------------------------------------------------------------------
+
+BatchStatus = Literal[
+    "scheduled",
+    "ready_to_prep",
+    "prepped",
+    "brewing",
+    "fermenting",
+    "serving",
+    "completed",
+    "cancelled",
+]
+OrderItemStatus = Literal["needed", "ordered", "received", "cancelled"]
+ReadingSource = Literal["manual", "tilt", "rapt_pill", "ispindel", "home_assistant"]
+
+
+class BrewDayMashStep(BaseModel):
+    name: str
+    target_temp_c: float
+    duration_min: float
+    is_mash_out: bool = False
+
+
+class BrewDayTimelineItem(BaseModel):
+    offset_from_end_min: float = 0.0
+    stage: str
+    ingredient_name: str
+    amount: float
+    unit_kind: UnitKind = "mass_g"
+    category: IngredientCategory = "hop"
+    alpha_acid_pct: float | None = None
+    temp_c: float | None = None
+    notes: str = ""
+
+
+class BrewDayYeastPitch(BaseModel):
+    name: str
+    amount_count: float = 1.0
+    lab: str = ""
+    product_id: str = ""
+    form: str = "dry"
+
+
+class BrewDayFermStep(BaseModel):
+    name: str
+    target_temp_c: float
+    duration_days: float
+
+
+class BrewDayDryHop(BaseModel):
+    name: str
+    amount_g: float
+    day_offset: float | None = None
+    alpha_acid_pct: float | None = None
+
+
+class BrewDayPlan(BaseModel):
+    total_grain_mass_g: float = 0.0
+    strike_water_ml: float = 0.0
+    strike_water_temp_c: float = 68.0
+    sparge_water_ml: float = 0.0
+    sparge_water_temp_c: float = 76.67
+    total_water_ml: float = 0.0
+    pre_boil_volume_ml: float = 0.0
+    pre_boil_gravity_sg: float = 1.000
+    post_boil_volume_ml: float = 0.0
+    fermenter_volume_ml: float = 0.0
+    boil_time_min: int = 60
+    no_sparge: bool = False
+    mash_steps: list[BrewDayMashStep] = Field(default_factory=list)
+    boil_timeline: list[BrewDayTimelineItem] = Field(default_factory=list)
+    pitch_temp_c: float = 19.0
+    yeast_pitch: list[BrewDayYeastPitch] = Field(default_factory=list)
+    fermentation_schedule: list[BrewDayFermStep] = Field(default_factory=list)
+    dry_hop_additions: list[BrewDayDryHop] = Field(default_factory=list)
+
+
+class ScheduledBatchEntry(BaseModel):
+    id: str | None = None
+    client_temp_id: str | None = None
+    batch_number: int | None = None
+    recipe_id: str | None = None
+    recipe_name: str
+    style_name: str = ""
+    equipment_profile_id: str | None = None
+    scheduled_brew_date: str
+    schedule_order: int = 0
+    status: BatchStatus = "scheduled"
+    is_past: bool = False
+    target_og: float | None = None
+    target_abv_pct: float | None = None
+    target_ibu: float | None = None
+    target_color_srm: float | None = None
+
+
+class ScheduleIngredientContribution(BaseModel):
+    entry_key: str
+    recipe_id: str | None = None
+    recipe_name: str
+    scheduled_brew_date: str
+    schedule_order: int
+    required_quantity: float
+    running_balance_after: float
+    causes_shortage: bool
+
+
+class ScheduleIngredientImpact(BaseModel):
+    key: str
+    inventory_item_id: str | None = None
+    ingredient_name: str
+    category: IngredientCategory
+    unit_kind: UnitKind
+    total_required: float
+    on_hand_quantity: float
+    net_remaining: float
+    shortage_quantity: float
+    has_shortage: bool
+    vendor_id: str | None = None
+    supplier_name: str = "Unassigned Vendor"
+    supplier_url: str = ""
+    fallback_search_url: str = ""
+    location_text: str = ""
+    color_lovibond: float | None = None
+    alpha_acid_pct: float | None = None
+    contributions: list[ScheduleIngredientContribution] = Field(default_factory=list)
+
+
+class BrewScheduleResponse(BaseModel):
+    today_local_date: str
+    current_schedule: list[ScheduledBatchEntry] = Field(default_factory=list)
+    past_brews: list[ScheduledBatchEntry] = Field(default_factory=list)
+    ingredient_impacts: list[ScheduleIngredientImpact] = Field(default_factory=list)
+    shortage_count: int = 0
+
+
+class BrewScheduleDraftEntry(BaseModel):
+    id: str | None = None
+    client_temp_id: str | None = None
+    recipe_id: str
+    scheduled_brew_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    schedule_order: int = 0
+    equipment_profile_id: str | None = None
+
+
+class BrewScheduleDraftPayload(BaseModel):
+    local_date: str | None = None
+    entries: list[BrewScheduleDraftEntry] = Field(default_factory=list)
+
+
+class PastBrewDatePatchIn(BaseModel):
+    scheduled_brew_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    local_date: str | None = None
+
+
+class OrderSourceBatchRef(BaseModel):
+    id: str
+    batch_number: int | None = None
+    name: str
+    scheduled_brew_date: str | None = None
+
+
+class OrderItemOut(BaseModel):
+    id: str
+    batch_id: str | None = None
+    inventory_item_id: str | None = None
+    ingredient_name: str
+    category: IngredientCategory
+    quantity_needed: float
+    quantity_to_order: float
+    unit_kind: UnitKind
+    vendor_id: str | None = None
+    supplier_name: str = "Unassigned Vendor"
+    supplier_url: str = ""
+    fallback_search_url: str = ""
+    source_batch_ids: list[str] = Field(default_factory=list)
+    source_batches: list[OrderSourceBatchRef] = Field(default_factory=list)
+    status: OrderItemStatus = "needed"
+    ordered_at: str | None = None
+    received_at: str | None = None
+    notes: str = ""
+    created_at: str
+    updated_at: str
+
+
+class SupplierOrderGroup(BaseModel):
+    vendor_id: str | None = None
+    supplier_name: str
+    vendor_priority: int = 999
+    website_url: str = ""
+    items: list[OrderItemOut] = Field(default_factory=list)
+
+
+class OrderListResponse(BaseModel):
+    groups: list[SupplierOrderGroup] = Field(default_factory=list)
+    total_items: int = 0
+    needed_count: int = 0
+    ordered_count: int = 0
+    received_count: int = 0
+
+
+class OrderItemPatchIn(BaseModel):
+    quantity_to_order: float | None = Field(default=None, gt=0)
+    status: OrderItemStatus | None = None
+    notes: str | None = None
+    supplier_url: str | None = None
+
+
+class OrderReceiveIn(BaseModel):
+    quantity_received: float | None = Field(default=None, gt=0)
+    location_text: str = ""
+    notes: str = ""
+
+
+class BatchCreateIn(BaseModel):
+    recipe_id: str
+    equipment_profile_id: str | None = None
+    scheduled_brew_date: str | None = None
+    name: str | None = None
+
+
+class BatchPatchIn(BaseModel):
+    name: str | None = None
+    scheduled_brew_date: str | None = None
+    brewed_at: str | None = None
+    status: BatchStatus | None = None
+    actual_preboil_sg: float | None = None
+    actual_preboil_vol_ml: float | None = None
+    actual_og: float | None = None
+    actual_fermenter_vol_ml: float | None = None
+    actual_mash_temp_c: float | None = None
+    actual_mash_ph: float | None = None
+    actual_fg: float | None = None
+    carbonation_vol_co2: float | None = None
+    target_ferm_temp_c: float | None = None
+    brew_day_notes: str | None = None
+    tasting_notes: str | None = None
+
+
+class BatchIngredientOut(BaseModel):
+    id: str
+    batch_id: str
+    category: IngredientCategory
+    recipe_ingredient_name: str
+    required_quantity: float
+    unit_kind: UnitKind
+    inventory_item_id: str | None = None
+    inventory_item_name: str | None = None
+    inventory_on_hand: float | None = None
+    supplier_name: str = ""
+    supplier_url: str = ""
+    allocation_status: str = "unmatched"
+    shortage_quantity: float = 0.0
+    color_lovibond: float | None = None
+    alpha_acid_pct: float | None = None
+    stage: str = ""
+    addition_time_min: float | None = None
+    addition_temp_c: float | None = None
+    location_snapshot: str = ""
+    pulled: bool = False
+    actual_pulled_quantity: float | None = None
+    pulled_at: str | None = None
+
+
+class BatchIngredientPullIn(BaseModel):
+    pulled: bool
+    actual_pulled_quantity: float | None = Field(default=None, ge=0)
+
+
+class FermentationReadingIn(BaseModel):
+    recorded_at: str | None = None
+    gravity_sg: float | None = Field(default=None, gt=0.95, lt=1.25)
+    temperature_c: float | None = None
+    source: ReadingSource = "manual"
+    notes: str = ""
+
+
+class FermentationReadingOut(BaseModel):
+    id: str
+    batch_id: str
+    recorded_at: str
+    gravity_sg: float | None = None
+    temperature_c: float | None = None
+    source: ReadingSource = "manual"
+    notes: str = ""
+    apparent_attenuation_pct: float | None = None
+    abv_pct: float | None = None
+
+
+class CompleteBrewDayIn(BaseModel):
+    brewed_at: str | None = None
+    actual_og: float | None = Field(default=None, ge=0.990, le=1.200)
+    fermenter_vessel_id: str | None = None
+    actual_preboil_sg: float | None = None
+    actual_preboil_vol_ml: float | None = None
+    actual_fermenter_vol_ml: float | None = None
+    actual_mash_temp_c: float | None = None
+    actual_mash_ph: float | None = None
+    brew_day_notes: str | None = None
+
+
+class StartFermentationIn(BaseModel):
+    fermenter_vessel_id: str
+    fermentation_started_at: str | None = None
+    brewed_at: str | None = None
+    target_ferm_temp_c: float | None = None
+    actual_og: float | None = None
+    actual_fermenter_vol_ml: float | None = None
+    notes: str | None = None
+
+
+class KegBatchIn(BaseModel):
+    keg_vessel_id: str
+    kegged_at: str | None = None
+    actual_fg: float | None = Field(default=None, gt=0.95, lt=1.25)
+    carbonation_vol_co2: float | None = Field(default=None, ge=0, le=6)
+    release_fermenter_status: Literal["available", "cleaning"] = "cleaning"
+    tap_slot: str | None = None
+    notes: str | None = None
+
+
+class KickBatchIn(BaseModel):
+    kicked_at: str | None = None
+    release_keg_status: Literal["available", "cleaning"] = "cleaning"
+    tasting_notes: str | None = None
+
+
+class BatchSummaryOut(BaseModel):
+    id: str
+    batch_number: int
+    name: str
+    style_name: str = ""
+    recipe_id: str | None = None
+    equipment_profile_id: str
+    equipment_profile_name: str = ""
+    status: BatchStatus
+    scheduled_brew_date: str | None = None
+    schedule_order: int = 0
+    prepped_at: str | None = None
+    inventory_deducted_at: str | None = None
+    brewed_at: str | None = None
+    target_og: float | None = None
+    target_fg: float | None = None
+    target_ibu: float | None = None
+    target_color_srm: float | None = None
+    target_abv_pct: float | None = None
+    actual_preboil_sg: float | None = None
+    actual_preboil_vol_ml: float | None = None
+    actual_og: float | None = None
+    actual_fermenter_vol_ml: float | None = None
+    actual_mash_temp_c: float | None = None
+    actual_mash_ph: float | None = None
+    fermenter_vessel_id: str | None = None
+    fermenter_code_snapshot: str | None = None
+    fermentation_started_at: str | None = None
+    fermentation_ended_at: str | None = None
+    target_ferm_temp_c: float | None = None
+    keg_vessel_id: str | None = None
+    keg_code_snapshot: str | None = None
+    kegged_at: str | None = None
+    actual_fg: float | None = None
+    actual_abv_pct: float | None = None
+    carbonation_vol_co2: float | None = None
+    kicked_at: str | None = None
+    brew_day_notes: str = ""
+    tasting_notes: str = ""
+    pulled_count: int = 0
+    total_ingredients: int = 0
+    created_at: str
+    updated_at: str
+
+
+class BatchDetailOut(BatchSummaryOut):
+    brewing_spec: RecipeSpec
+    brew_day_plan: BrewDayPlan
+    ingredients: list[BatchIngredientOut] = Field(default_factory=list)
+    readings: list[FermentationReadingOut] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)

@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
+  CalendarClock,
   CheckCircle2,
   FileText,
   Pencil,
@@ -153,6 +154,12 @@ export function RecipeDetailPage() {
               {scaleMut.isPending ? '…' : 'Scale'}
             </button>
           </div>
+          <Link
+            to={`/batches/schedule?addRecipe=${recipe.id}`}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 font-semibold text-sm"
+          >
+            <CalendarClock className="w-4 h-4" /> Schedule Batch
+          </Link>
           <Link
             to={`/recipes/${recipe.id}/edit`}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm"

@@ -208,10 +208,11 @@ CREATE TABLE IF NOT EXISTS batches (
     recipe_id               TEXT REFERENCES recipes(id) ON DELETE SET NULL,
     equipment_profile_id    TEXT NOT NULL REFERENCES equipment_profiles(id),
     status                  TEXT NOT NULL DEFAULT 'scheduled' CHECK (status IN (
-                                'scheduled', 'converting', 'ready_to_prep', 'prepped',
+                                'scheduled', 'ready_to_prep', 'prepped',
                                 'brewing', 'fermenting', 'serving', 'completed', 'cancelled'
                             )),
     scheduled_brew_date     TEXT,
+    schedule_order          INTEGER NOT NULL DEFAULT 0,
     prepped_at              TEXT,
     inventory_deducted_at   TEXT,
     brewed_at               TEXT,
@@ -298,6 +299,7 @@ CREATE TABLE IF NOT EXISTS order_items (
     vendor_id           TEXT REFERENCES vendors(id) ON DELETE SET NULL,
     supplier_name       TEXT NOT NULL DEFAULT 'Unassigned Vendor',
     supplier_url        TEXT NOT NULL DEFAULT '',
+    source_batch_ids_json TEXT NOT NULL DEFAULT '[]',
     status              TEXT NOT NULL DEFAULT 'needed'
                         CHECK (status IN ('needed', 'ordered', 'received', 'cancelled')),
     ordered_at          TEXT,
@@ -356,9 +358,31 @@ def get_db(db_path: Path | None = None) -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
+def _migrate_schema(conn: sqlite3.Connection) -> None:
+    """Idempotently add columns and indexes introduced in v1.5 for existing databases."""
+    batch_cols = {row["name"] for row in conn.execute("PRAGMA table_info(batches)").fetchall()}
+    if "schedule_order" not in batch_cols:
+        conn.execute("ALTER TABLE batches ADD COLUMN schedule_order INTEGER NOT NULL DEFAULT 0")
+
+    order_cols = {row["name"] for row in conn.execute("PRAGMA table_info(order_items)").fetchall()}
+    if "source_batch_ids_json" not in order_cols:
+        conn.execute("ALTER TABLE order_items ADD COLUMN source_batch_ids_json TEXT NOT NULL DEFAULT '[]'")
+
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_batches_status ON batches(status)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_batches_schedule ON batches(scheduled_brew_date)")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_batches_schedule_order ON batches(status, schedule_order, scheduled_brew_date)"
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_order_items_status ON order_items(status)")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_ferm_readings_batch ON fermentation_readings(batch_id, recorded_at ASC)"
+    )
+
+
 def init_db(db_path: Path | None = None) -> None:
     with get_db(db_path) as conn:
         conn.executescript(SCHEMA_SQL)
+        _migrate_schema(conn)
         _seed_defaults(conn)
         _backfill_library_profiles(conn)
 

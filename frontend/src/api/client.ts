@@ -441,6 +441,283 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json();
 }
 
+
+// --- Module 4: Batches, Multi-Batch Brew Schedule & Supplier Order Lists ---
+
+export type BatchStatus =
+  | 'scheduled'
+  | 'ready_to_prep'
+  | 'prepped'
+  | 'brewing'
+  | 'fermenting'
+  | 'serving'
+  | 'completed'
+  | 'cancelled';
+
+export type OrderItemStatus = 'needed' | 'ordered' | 'received' | 'cancelled';
+export type ReadingSource = 'manual' | 'tilt' | 'rapt_pill' | 'ispindel' | 'home_assistant';
+
+export interface BrewDayPlan {
+  total_grain_mass_g: number;
+  strike_water_ml: number;
+  strike_water_temp_c: number;
+  sparge_water_ml: number;
+  sparge_water_temp_c: number;
+  total_water_ml: number;
+  pre_boil_volume_ml: number;
+  pre_boil_gravity_sg: number;
+  post_boil_volume_ml: number;
+  fermenter_volume_ml: number;
+  boil_time_min: number;
+  no_sparge: boolean;
+  mash_steps: Array<{
+    name: string;
+    target_temp_c: number;
+    duration_min: number;
+    is_mash_out: boolean;
+  }>;
+  boil_timeline: Array<{
+    offset_from_end_min: number;
+    stage: string;
+    ingredient_name: string;
+    amount: number;
+    unit_kind: UnitKind;
+    category: IngredientCategory;
+    alpha_acid_pct?: number | null;
+    temp_c?: number | null;
+    notes: string;
+  }>;
+  pitch_temp_c: number;
+  yeast_pitch: Array<{
+    name: string;
+    amount_count: number;
+    lab: string;
+    product_id: string;
+    form: string;
+  }>;
+  fermentation_schedule: Array<{
+    name: string;
+    target_temp_c: number;
+    duration_days: number;
+  }>;
+  dry_hop_additions: Array<{
+    name: string;
+    amount_g: number;
+    day_offset?: number | null;
+    alpha_acid_pct?: number | null;
+  }>;
+}
+
+export interface ScheduledBatchEntry {
+  id?: string | null;
+  client_temp_id?: string | null;
+  batch_number?: number | null;
+  recipe_id?: string | null;
+  recipe_name: string;
+  style_name: string;
+  equipment_profile_id?: string | null;
+  scheduled_brew_date: string;
+  schedule_order: number;
+  status: BatchStatus;
+  is_past: boolean;
+  target_og?: number | null;
+  target_abv_pct?: number | null;
+  target_ibu?: number | null;
+  target_color_srm?: number | null;
+}
+
+export interface ScheduleIngredientContribution {
+  entry_key: string;
+  recipe_id?: string | null;
+  recipe_name: string;
+  scheduled_brew_date: string;
+  schedule_order: number;
+  required_quantity: number;
+  running_balance_after: number;
+  causes_shortage: boolean;
+}
+
+export interface ScheduleIngredientImpact {
+  key: string;
+  inventory_item_id?: string | null;
+  ingredient_name: string;
+  category: IngredientCategory;
+  unit_kind: UnitKind;
+  total_required: number;
+  on_hand_quantity: number;
+  net_remaining: number;
+  shortage_quantity: number;
+  has_shortage: boolean;
+  vendor_id?: string | null;
+  supplier_name: string;
+  supplier_url: string;
+  fallback_search_url: string;
+  location_text: string;
+  color_lovibond?: number | null;
+  alpha_acid_pct?: number | null;
+  contributions: ScheduleIngredientContribution[];
+}
+
+export interface BrewScheduleResponse {
+  today_local_date: string;
+  current_schedule: ScheduledBatchEntry[];
+  past_brews: ScheduledBatchEntry[];
+  ingredient_impacts: ScheduleIngredientImpact[];
+  shortage_count: number;
+}
+
+export interface BrewScheduleDraftEntry {
+  id?: string | null;
+  client_temp_id?: string | null;
+  recipe_id: string;
+  scheduled_brew_date: string;
+  schedule_order: number;
+  equipment_profile_id?: string | null;
+}
+
+export interface OrderSourceBatchRef {
+  id: string;
+  batch_number?: number | null;
+  name: string;
+  scheduled_brew_date?: string | null;
+}
+
+export interface OrderItem {
+  id: string;
+  batch_id?: string | null;
+  inventory_item_id?: string | null;
+  ingredient_name: string;
+  category: IngredientCategory;
+  quantity_needed: number;
+  quantity_to_order: number;
+  unit_kind: UnitKind;
+  vendor_id?: string | null;
+  supplier_name: string;
+  supplier_url: string;
+  fallback_search_url: string;
+  source_batch_ids: string[];
+  source_batches: OrderSourceBatchRef[];
+  status: OrderItemStatus;
+  ordered_at?: string | null;
+  received_at?: string | null;
+  notes: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SupplierOrderGroup {
+  vendor_id?: string | null;
+  supplier_name: string;
+  vendor_priority: number;
+  website_url: string;
+  items: OrderItem[];
+}
+
+export interface OrderListResponse {
+  groups: SupplierOrderGroup[];
+  total_items: number;
+  needed_count: number;
+  ordered_count: number;
+  received_count: number;
+}
+
+export interface BatchIngredient {
+  id: string;
+  batch_id: string;
+  category: IngredientCategory;
+  recipe_ingredient_name: string;
+  required_quantity: number;
+  unit_kind: UnitKind;
+  inventory_item_id?: string | null;
+  inventory_item_name?: string | null;
+  inventory_on_hand?: number | null;
+  supplier_name: string;
+  supplier_url: string;
+  allocation_status: string;
+  shortage_quantity: number;
+  color_lovibond?: number | null;
+  alpha_acid_pct?: number | null;
+  stage: string;
+  addition_time_min?: number | null;
+  addition_temp_c?: number | null;
+  location_snapshot: string;
+  pulled: boolean;
+  actual_pulled_quantity?: number | null;
+  pulled_at?: string | null;
+}
+
+export interface FermentationReading {
+  id: string;
+  batch_id: string;
+  recorded_at: string;
+  gravity_sg?: number | null;
+  temperature_c?: number | null;
+  source: ReadingSource;
+  notes: string;
+  apparent_attenuation_pct?: number | null;
+  abv_pct?: number | null;
+}
+
+export interface BatchSummary {
+  id: string;
+  batch_number: number;
+  name: string;
+  style_name: string;
+  recipe_id?: string | null;
+  equipment_profile_id: string;
+  equipment_profile_name: string;
+  status: BatchStatus;
+  scheduled_brew_date?: string | null;
+  schedule_order: number;
+  prepped_at?: string | null;
+  inventory_deducted_at?: string | null;
+  brewed_at?: string | null;
+  target_og?: number | null;
+  target_fg?: number | null;
+  target_ibu?: number | null;
+  target_color_srm?: number | null;
+  target_abv_pct?: number | null;
+  actual_preboil_sg?: number | null;
+  actual_preboil_vol_ml?: number | null;
+  actual_og?: number | null;
+  actual_fermenter_vol_ml?: number | null;
+  actual_mash_temp_c?: number | null;
+  actual_mash_ph?: number | null;
+  fermenter_vessel_id?: string | null;
+  fermenter_code_snapshot?: string | null;
+  fermentation_started_at?: string | null;
+  fermentation_ended_at?: string | null;
+  target_ferm_temp_c?: number | null;
+  keg_vessel_id?: string | null;
+  keg_code_snapshot?: string | null;
+  kegged_at?: string | null;
+  actual_fg?: number | null;
+  actual_abv_pct?: number | null;
+  carbonation_vol_co2?: number | null;
+  kicked_at?: string | null;
+  brew_day_notes: string;
+  tasting_notes: string;
+  pulled_count: number;
+  total_ingredients: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BatchDetail extends BatchSummary {
+  brewing_spec: RecipeSpec;
+  brew_day_plan: BrewDayPlan;
+  ingredients: BatchIngredient[];
+  readings: FermentationReading[];
+  warnings: string[];
+}
+
+export function getLocalDateIso(d: Date = new Date()): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
 export const api = {
   getDashboard: () => request<any>('/api/v1/dashboard'),
 
@@ -680,4 +957,159 @@ export const api = {
     }),
   deleteRecipe: (id: string) =>
     request<void>(`/api/v1/recipes/${id}`, { method: 'DELETE' }),
+
+  // Module 4: Multi-Batch Brew Schedule
+  getSchedule: (localDate: string = getLocalDateIso()) =>
+    request<BrewScheduleResponse>(`/api/v1/schedule?local_date=${encodeURIComponent(localDate)}`),
+  previewSchedule: (payload: { local_date: string; entries: BrewScheduleDraftEntry[] }) =>
+    request<BrewScheduleResponse>('/api/v1/schedule/preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  saveSchedule: (payload: { local_date: string; entries: BrewScheduleDraftEntry[] }) =>
+    request<BrewScheduleResponse>('/api/v1/schedule', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  generateScheduleOrders: (localDate: string = getLocalDateIso()) =>
+    request<OrderListResponse>(`/api/v1/schedule/generate-orders?local_date=${encodeURIComponent(localDate)}`, {
+      method: 'POST',
+    }),
+  reschedulePastBrew: (batchId: string, payload: { scheduled_brew_date: string; local_date?: string }) =>
+    request<BrewScheduleResponse>(`/api/v1/schedule/past/${batchId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ local_date: getLocalDateIso(), ...payload }),
+    }),
+  deletePastBrew: (batchId: string, localDate: string = getLocalDateIso()) =>
+    request<BrewScheduleResponse>(`/api/v1/schedule/past/${batchId}?local_date=${encodeURIComponent(localDate)}`, {
+      method: 'DELETE',
+    }),
+
+  // Module 4: Supplier Order List
+  listOrders: (includeReceived = true) =>
+    request<OrderListResponse>(`/api/v1/orders?include_received=${includeReceived}`),
+  patchOrderItem: (orderId: string, payload: { quantity_to_order?: number; status?: OrderItemStatus; notes?: string; supplier_url?: string }) =>
+    request<OrderListResponse>(`/api/v1/orders/${orderId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  receiveOrderItem: (orderId: string, payload: { quantity_received?: number; location_text?: string; notes?: string }) =>
+    request<OrderListResponse>(`/api/v1/orders/${orderId}/receive`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  deleteOrderItem: (orderId: string) =>
+    request<OrderListResponse>(`/api/v1/orders/${orderId}`, { method: 'DELETE' }),
+
+  // Module 4: Batches (Stages 2-5)
+  listBatches: (params?: { status?: string; q?: string; include_completed?: boolean }) => {
+    const sp = new URLSearchParams();
+    if (params?.status && params.status !== 'all') sp.set('status', params.status);
+    if (params?.q) sp.set('q', params.q);
+    if (params?.include_completed !== undefined) sp.set('include_completed', String(params.include_completed));
+    const qs = sp.toString() ? `?${sp.toString()}` : '';
+    return request<BatchSummary[]>(`/api/v1/batches${qs}`);
+  },
+  createBatch: (payload: { recipe_id: string; equipment_profile_id?: string | null; scheduled_brew_date?: string; name?: string }) =>
+    request<BatchDetail>('/api/v1/batches', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  getBatch: (id: string) => request<BatchDetail>(`/api/v1/batches/${id}`),
+  patchBatch: (id: string, payload: Record<string, any>) =>
+    request<BatchDetail>(`/api/v1/batches/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  deleteBatch: (id: string) =>
+    request<void>(`/api/v1/batches/${id}`, { method: 'DELETE' }),
+  pullBatchIngredient: (batchId: string, ingId: string, payload: { pulled: boolean; actual_pulled_quantity?: number | null }) =>
+    request<BatchDetail>(`/api/v1/batches/${batchId}/ingredients/${ingId}/pull`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  commitPrep: (batchId: string) =>
+    request<BatchDetail>(`/api/v1/batches/${batchId}/commit-prep`, { method: 'POST' }),
+  undoPrep: (batchId: string) =>
+    request<BatchDetail>(`/api/v1/batches/${batchId}/undo-prep`, { method: 'POST' }),
+  completeBrewDay: (
+    batchId: string,
+    payload: {
+      brewed_at?: string;
+      actual_og?: number | null;
+      fermenter_vessel_id?: string | null;
+      actual_preboil_sg?: number | null;
+      actual_preboil_vol_ml?: number | null;
+      actual_fermenter_vol_ml?: number | null;
+      actual_mash_temp_c?: number | null;
+      actual_mash_ph?: number | null;
+      brew_day_notes?: string;
+    },
+  ) =>
+    request<BatchDetail>(`/api/v1/batches/${batchId}/complete-brewday`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  startFermentation: (
+    batchId: string,
+    payload: {
+      fermenter_vessel_id: string;
+      fermentation_started_at?: string;
+      target_ferm_temp_c?: number | null;
+      actual_og?: number | null;
+      actual_fermenter_vol_ml?: number | null;
+      notes?: string;
+    },
+  ) =>
+    request<BatchDetail>(`/api/v1/batches/${batchId}/start-fermentation`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  addFermentationReading: (
+    batchId: string,
+    payload: { recorded_at?: string; gravity_sg?: number | null; temperature_c?: number | null; source?: ReadingSource; notes?: string },
+  ) =>
+    request<BatchDetail>(`/api/v1/batches/${batchId}/readings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  deleteFermentationReading: (batchId: string, readingId: string) =>
+    request<BatchDetail>(`/api/v1/batches/${batchId}/readings/${readingId}`, { method: 'DELETE' }),
+  kegBatch: (
+    batchId: string,
+    payload: {
+      keg_vessel_id: string;
+      kegged_at?: string;
+      actual_fg?: number | null;
+      carbonation_vol_co2?: number | null;
+      release_fermenter_status?: 'available' | 'cleaning';
+      tap_slot?: string;
+      notes?: string;
+    },
+  ) =>
+    request<BatchDetail>(`/api/v1/batches/${batchId}/keg`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  kickBatch: (
+    batchId: string,
+    payload: { kicked_at?: string; release_keg_status?: 'available' | 'cleaning'; tasting_notes?: string },
+  ) =>
+    request<BatchDetail>(`/api/v1/batches/${batchId}/kick`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
 };
