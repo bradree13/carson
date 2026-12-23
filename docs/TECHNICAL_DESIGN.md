@@ -2,9 +2,9 @@
 
 **Project:** Carson (Big Trees Brewing Management System)  
 **Repository:** `skullcreak/carson`  
-**Version:** 1.5  
+**Version:** 1.7  
 **Date:** December 22, 2026  
-**Status:** Phase 1 Implemented & Live (`https://carson.treehouse.gotabot.ai/`, port `8085`); Phase 2 Multi-Batch Brew Schedule & Supplier Order List Architecture Updated  
+**Status:** Phase 1 Implemented & Live (`https://carson.treehouse.gotabot.ai/`, port `8085`); Phase 2 Stage 3 Updated to Brew Day Instructions & Brew Log; Section 7.2 Overhauled for Deterministic AHA Single-URL Library Importer  
 **Related Document:** [PRD.md](./PRD.md)
 
 ---
@@ -21,10 +21,10 @@
 
 | Option | Verdict | Rationale |
 |---|---|---|
-| **Python (FastAPI) + TypeScript (React PWA) + SQLite** *(Recommended)* | **Selected** | **Highest leverage across the entire workspace.** Aligns with Brad's existing Python/`uv` ecosystem (`boucher`, `rocky`, `wally`, `flowers`, `ccwd-mcp`) and React/TypeScript/Vite frontend familiarity (`gotabot/frontend`). Python excels at HTML/XML/JSON recipe scraping (AHA & Brewfather importers) and brewing math; React + Tailwind + PWA delivers a genuinely first-class mobile & laptop UX with Screen Wake Lock and local audio timers; SQLite gives ACID transactions and trivial single-file backups on a mini PC. |
+| **Python (FastAPI) + TypeScript (React PWA) + SQLite** *(Recommended)* | **Selected** | **Highest leverage across the entire workspace.** Aligns with Brad's existing Python/`uv` ecosystem (`boucher`, `rocky`, `wally`, `flowers`, `ccwd-mcp`) and React/TypeScript/Vite frontend familiarity (`gotabot/frontend`). Python excels at HTML/XML/JSON recipe scraping (AHA & Brewfather importers) and brewing math; React + Tailwind + PWA delivers a genuinely first-class mobile & laptop UX for Prep pull sheets, scannable Brew Day instructions & logging, and cellar tracking; SQLite gives ACID transactions and trivial single-file backups on a mini PC. |
 | **Rust (Axum) + React + SQLite** | Not Selected | Over-engineered for a single-user LAN brewing app; slower iteration on HTML scraping (AHA parser) and recipe import edge cases compared to Python (`httpx`, `beautifulsoup4`, `lxml`). |
 | **Node.js / Next.js Full-Stack** | Not Selected | Introduces SSR complexity unnecessary for a local LAN app, splits ecosystem away from Python/`uv`, and weakens direct reuse with Python MCP/automation scripts. |
-| **Python + HTMX / Server-Rendered HTML** | Not Selected | Simpler initially, but degrades on stateful interactive screens—specifically live recipe editing (real-time OG/IBU/SRM updates), multi-timer Brew Day dashboards with Wake Lock, and snappy offline-tolerant mobile Prep checklists. |
+| **Python + HTMX / Server-Rendered HTML** | Not Selected | Simpler initially, but degrades on stateful interactive screens—specifically live recipe editing (real-time OG/IBU/SRM updates), live multi-batch schedule inventory impact recalculations, and snappy mobile Prep & Brew Day checklists. |
 
 ---
 
@@ -34,7 +34,7 @@
 flowchart TB
     subgraph Clients["Clients (LAN / Tailscale)"]
         Laptop["Laptop / Desktop Browser\n(Sidebar Nav, Tables, Brew Schedule Planner)"]
-        Mobile["Mobile Phone / Tablet PWA\n(Bottom Tabs, Prep Pull Sheet, Brew Day Timers)"]
+        Mobile["Mobile Phone / Tablet PWA\n(Bottom Tabs, Prep Pull Sheet, Brew Day Instructions & Log)"]
     end
 
     subgraph CarsonServer["Carson Server (Single Process on Mini PC)"]
@@ -384,7 +384,7 @@ CREATE TABLE batches (
     schedule_order          INTEGER NOT NULL DEFAULT 0,-- Explicit 0-based order in Current Brew Schedule (drag / up-down)
     prepped_at              TEXT,
     inventory_deducted_at   TEXT,                      -- Non-null once Prep deduction commits
-    brewed_at               TEXT,
+    brewed_at               TEXT,                      -- Local 'YYYY-MM-DD' actual date brewed (distinct from scheduled_brew_date)
 
     -- Frozen Snapshot of Recipe & Calculated Brew Day Plan
     brewing_spec_json       TEXT NOT NULL,             -- Snapshot RecipeSpec (reflects substitutions & AA% tweaks)
@@ -961,10 +961,26 @@ A pure server-side computation (`compute_schedule_ingredient_impacts`) backs bot
     3. Set `batch.status = 'prepped'`, `batch.inventory_deducted_at = now`.
 * `POST /api/v1/batches/{id}/undo-prep` reverses every `batch_pull` transaction for that batch with matching `batch_pull_reversal` ledger entries and clears `inventory_deducted_at`.
 
-### 6.4 Stages 4 & 5 — Vessel State Machine (Fermenters & Kegs)
-* **Start Fermentation (`POST /api/v1/batches/{id}/start-fermentation`):**
-  * Validates chosen `fermenter_vessel_id` has `vessel_type = 'fermenter'` and `status = 'available'`.
-  * Atomically sets vessel `status = 'in_use'`, sets batch `status = 'fermenting'`, records `fermenter_vessel_id`, `fermenter_code_snapshot`, and `fermentation_started_at`.
+### 6.4 Stage 3 — Brew Day Instructions & Brew Log (No Built-In Timers)
+* **Instructions View (Static, Tab-Switch Safe):** Stage 3 renders the batch's frozen `brew_day_plan_json` (strike water volume/temp, mash & mash-out steps, sparge water, chronological boil/hop/misc additions, and chill/pitch/fermentation targets) as a clean mobile-optimized instruction sheet with optional tap-to-checkoff step boxes. **No built-in countdown timers, Web Audio chimes, push alerts, or Screen Wake Lock orchestration** are implemented in Phase 2—the brewer uses an external kitchen timer.
+* **Log Brew Day & Assign Fermenter (`POST /api/v1/batches/{id}/complete-brewday`):**
+  * Primary Stage 3 submission payload:
+    * `brewed_at` (`YYYY-MM-DD`, required, defaults to local today in UI — actual date the batch was brewed, stored separately from `scheduled_brew_date`).
+    * `actual_og` (`float`, optional/recommended, e.g. `1.064` — validated in `[0.990, 1.200]` when provided).
+    * `fermenter_vessel_id` (`string`, optional on draft save, required when sending to fermenter — selected from `vessels` where `vessel_type = 'fermenter'`).
+    * Optional secondary actuals: `actual_preboil_sg`, `actual_preboil_vol_ml`, `actual_fermenter_vol_ml`, `actual_mash_temp_c`, `actual_mash_ph`, `brew_day_notes`.
+  * **Atomic SQLite Transaction:**
+    1. Saves `brewed_at`, `actual_og`, and any optional brew-day actuals/notes onto `batches`.
+    2. When `fermenter_vessel_id` is supplied:
+       * Validates `vessel_type = 'fermenter'` and `status = 'available'` (or permits retaining the batch's own currently assigned `fermenter_vessel_id` on edit; if reassigning to a different available fermenter, releases the prior fermenter to `'available'`).
+       * Atomically marks the chosen fermenter `status = 'in_use'`, records `fermenter_vessel_id` and `fermenter_code_snapshot`, sets `fermentation_started_at = COALESCE(fermentation_started_at, brewed_at)`, and transitions `batch.status = 'fermenting'`.
+    3. If the brewer saves draft brew-day values (`PATCH /api/v1/batches/{id}`) without assigning a fermenter yet, persists `brewed_at`, `actual_og`, and notes without occupying a vessel (batch remains in `'prepped'` or `'brewing'`).
+
+### 6.5 Stages 4 & 5 — Vessel State Machine (Fermenters & Kegs)
+* **Start / Update Fermentation (`POST /api/v1/batches/{id}/start-fermentation`):**
+  * Supports entering `fermenting` directly from Stage 4 (if not already transitioned via Stage 3's `complete-brewday`) or updating the assigned `fermenter_vessel_id` / `fermentation_started_at`.
+  * Validates chosen `fermenter_vessel_id` has `vessel_type = 'fermenter'` and `status = 'available'` (releasing any prior fermenter assigned to the same batch if reassigned).
+  * Atomically sets vessel `status = 'in_use'`, sets batch `status = 'fermenting'`, records `fermenter_vessel_id`, `fermenter_code_snapshot`, `fermentation_started_at` (defaulting to `brewed_at` or today), and optionally updates `brewed_at` / `actual_og` if supplied.
 * **Package to Keg (`POST /api/v1/batches/{id}/keg`):**
   * Validates chosen `keg_vessel_id` has `vessel_type = 'keg'` and `status = 'available'`.
   * Atomically releases previous `fermenter_vessel_id` (`status = 'cleaning'` or `'available'` per user checkbox), marks `keg_vessel_id` as `'in_use'`, sets batch `status = 'serving'`, records `kegged_at`, `actual_fg`, and computes `actual_abv_pct`.
@@ -991,15 +1007,55 @@ All importers output a standardized **`ImportPreviewResponse`** so the UI render
    * On `init_db()`, hydrates any existing `library_recipes` rows that lack `water_profile`, `bjcp_style`, `mash_profile_name`, `fermentation_profile_name`, or misc `unit` fields directly from their stored `raw_import_payload`.
 
 ### 7.2 American Homebrewers Association (AHA) Importer (`backend/carson/importers/aha.py`)
-AHA recipe pages (`homebrewersassociation.org/homebrew-recipe/...`) embed recipe metadata in structured HTML sections (and/or BeerXML links for members). Carson implements a resilient **3-stage parsing pipeline**:
-1. **Fetch & Extract:**
-   * Fetch URL via `httpx` with clean headers and timeout (10s), OR accept uploaded `.html` / `.xml` / pasted recipe text if a page is member-gated.
-2. **Multi-Strategy Parser:**
-   * Strategy A: Parse embedded `application/ld+json` (`@type: Recipe`) or BeerXML download link if present.
-   * Strategy B: Parse AHA HTML DOM selectors (recipe stats block: OG/FG/IBU/SRM/Batch Size; ingredient bullet lists split into Fermentables, Hops, Yeast, Misc; mash & boil directions).
-   * Strategy C: Regex + unit normalizer (e.g., `"10 lb. (4.54 kg) American 2-row pale malt"`, `"1.5 oz. (43 g) Cascade pellets, 6% a.a. (60 min)"`) converting US/metric strings into canonical `RecipeSpec` entries with default Lovibond lookup from a bundled standard malt reference table (e.g., `2-Row → 2.0°L`, `Crystal 60L → 60.0°L`, `Roasted Barley → 300.0°L`).
-3. **Confidence & Interactive Review:**
-   * Any line that couldn't be parsed with high confidence (e.g., missing AA% or Lovibond) is highlighted in amber inside the **Import Preview Modal** so the brewer fixes it in seconds before saving to `library_recipes`.
+
+AHA recipe pages (`homebrewersassociation.org/homebrew-recipe/<slug>/`) use a consistent WordPress DOM (`<article class="recipes">`) without BeerXML downloads or `schema.org/Recipe` JSON-LD. Carson implements a **100% deterministic, section-aware 3-stage pipeline** governed by four strict invariants:
+
+* **Library-Only Destination:** Imported AHA recipes save exclusively to **`library_recipes`** (never directly into `recipes` / My Recipes). Promoting and converting to vendor-backed inventory remains the explicit `LIB-05` workflow.
+* **Zero Scaling on Import:** Preserve AHA's exact published **Yield** (`batch_size_ml`), **Efficiency** (`efficiency_pct`), and raw ingredient amounts verbatim. Brewhouse scaling happens only later inside My Recipes (`REC-04`).
+* **Deterministic Only (No LLM Calls):** All extraction, unit normalization, schedule parsing, and reconciliation run purely in local Python with zero external AI calls or latency.
+* **No Paywall Bypass:** Only fetch publicly accessible HTML; member-gated recipes return `paywall_detected: true` so the brewer can paste text/HTML from their own logged-in browser session.
+
+#### Stage 1: URL Allowlist, Fetch & Paywall Detection
+1. **SSRF Allowlist:** Validate `https` scheme and hostname in `{"homebrewersassociation.org", "www.homebrewersassociation.org"}`.
+2. **Fetch:** Request via `httpx` (timeout 15s, browser-compatible `User-Agent` and `Accept: text/html` headers to avoid Cloudflare bot `403`s); also accept pasted recipe text, pasted HTML, or uploaded `.html` / BeerXML files.
+3. **Paywall Detection:** If `.ingredients` is absent and member-gate markers (`members-only`, `member-only`, `memberclicks.net/oauth`) are present, return `paywall_detected = true` with a user-facing prompt to paste the recipe text/HTML instead.
+
+#### Stage 2: Section-Aware AHA DOM Extractor (`article.recipes`)
+Instead of flat-scraping `<main>`, isolate each semantic DOM region before running any line parser:
+
+| DOM Selector | Extracted Data | Target Field(s) |
+|---|---|---|
+| `h1.entry-title` | Recipe title | `name` |
+| `.entry-header .specs p.spec` | Published `ABV`, `IBU`, `SRM`, `OG`, `FG` | `published_specs` (reconciliation reference) |
+| `.recipe-meta .style a[itemprop="recipeCuisine"]` | Top-level style (e.g., `Hybrid Beer`) | `style_name` / `bjcp_style` hint |
+| `.ingredients > div:nth-of-type(2)` (`Specifications:`) | `Yield` (e.g. `5 U.S. gal. (18.93 L)`), `Efficiency` (e.g. `67%`), published targets | `batch_size_ml`, `efficiency_pct`, `published_specs` |
+| `.ingredients > div:nth-of-type(1)` (`Ingredients:`) | Walk child blocks sequentially by `<p><strong>{Heading}</strong></p>` into scoped buckets: `malts`, `hops`, `water`, `yeast`, `misc` | Routed exclusively to matching section parser |
+| `.directions [itemprop="recipeInstructions"]` | Strip sponsor boilerplate (`Brought to you by ...`); extract `author` (`Recipe courtesy of [AHA member] <Name>...`) & competition/style metadata | `author`, `tags`, `notes` (background) |
+| `.recipe-additional` | Split by `<p><strong>{Subheading}</strong></p>`: parse `Brewing Notes` for schedules; isolate `Partial Mash Version` / `Extract Version` into `notes` only | `mash_steps`, `fermentation_steps`, `boil_time_min`, `dry_hop_day`, `notes` |
+
+#### Stage 3: Deterministic Section Parsers & Reconciliation Guardrails
+1. **Fermentables (`malts` bucket):**
+   * Sanitize both closed `(\d+(?:\.\d+)?\s*(?:kg|g|lb|oz))` and **unclosed** `\(\d+(?:\.\d+)?\s*(?:kg|g)` metric parentheticals (handling real-world AHA typos like `8 oz. (227 g melanoidin malt`).
+   * Extract inline Lovibond ratings (`20L`, `60L`, `30L`, `60°L`) before falling back to `malt_lookup.guess_malt_specs()`.
+   * Classify `type` cleanly (`crystal_caramel`, `roasted`, `specialty`, `adjunct`, `extract`, `sugar`, `base_malt`).
+2. **Hops (`hops` bucket):**
+   * Enforce strict word boundaries (`0\s*min|flameout|knockout`) so `@ 60 min` and `@ 10 min` boil additions are never misclassified as `0 min` flameout.
+   * Parse `(?:@\s*)?(\d+(?:\.\d+)?)\s*(?:min|minutes?)`, alpha acid `% a.a.`, and addition use (`first_wort`, `boil`, `flameout`, `hopstand`, `dry_hop`).
+   * Backfill missing whirlpool duration (e.g. `whirlpool 20 min`) and dry-hop duration (e.g. `dry hop 3 days`) from `Brewing Notes`.
+3. **Water (`water` bucket):**
+   * Normalize typo `S04` → `SO4`, parse target 6-ion ppm chemistry (`Ca`, `Mg`, `Na`, `SO4`, `Cl`, `HCO3`) into `RecipeSpec.water_profile`, and compute `so4_cl_ratio`.
+   * Extract inline water salt additions (`gypsum`, `calcium chloride`, `Epsom salts`, `baking soda`, `chalk`, `canning salt`, `lactic/phosphoric acid`) into `RecipeSpec.miscs` with `type="water_agent", use="mash"` (never misparsing `"10 gal."` as `"10 g"`).
+4. **Misc / Additional Items (`misc` bucket):**
+   * Support both quantified lines (`1 Whirlfloc tablet at 15 min`) and **quantity-less lines** (`Irish moss at 15 min` → default `1.0 unit` / `1 tsp`, `use="boil"`, `time_min=15.0`, `type="fining"`, flagged with a soft confirmation warning).
+5. **Yeast (`yeast` bucket):**
+   * Ignore section heading nodes (preventing phantom `RecipeYeast(name="Yeast")` entries).
+   * Extract all named strains (`White Labs WLP\d+`, `Wyeast \d+`, `SafAle ...`, `SafLager ...`, `Imperial ...`, `Omega ...`, `Lallemand ...`), selecting the first listed strain as primary (`lab`, `code`, `form`) and returning any remaining options in `yeast_alternatives` so the brewer can pick their preferred strain in the Library Import Preview Modal before saving.
+6. **Mash & Fermentation Schedules (`Brewing Notes`):**
+   * Deterministically extract sequential mash steps (`Mash in at ... Rest N min`, `Ramp up to ... hold N min`, `Mash out at ...`), boil duration (`Boil N min`), and fermentation stages (primary, temperature ramp/diacetyl rest, cold conditioning). When AHA documents dual yeast paths (e.g., ale vs. hybrid lager), expose `fermentation_alternatives` aligned to the selected yeast.
+   * Store clean, chrome-free text (Background + Brewing Notes + isolated Partial Mash / Extract Version) in `notes`, and preserve the raw fetched HTML/text in `raw_import_payload`.
+7. **Published-vs-Calculated Reconciliation Guardrails:**
+   * Compare `calculate_recipe_summary(recipe)` against `published_specs` (`OG`, `FG`, `ABV`, `IBU`, `SRM`).
+   * Emit actionable amber warnings inside `ImportPreviewItem.warnings` whenever `|ΔOG| > 0.006`, `|ΔIBU| > 8`, `|ΔSRM| > 3`, or `|ΔABV| > 0.6`, and display Published vs. Calculated stats side-by-side inside the **Library Import Preview Modal** before committing to `library_recipes`.
 
 ---
 
@@ -1052,7 +1108,7 @@ When the user pastes any supplier product link into the Inventory or Order form:
 | **Dashboard** | `GET /api/v1/dashboard` | Active fermenters, active kegs, next scheduled batches, open order counts, low-stock alerts |
 | **Library** | `GET /api/v1/library` | Search/filter Library recipes (sorted `LOWER(name) ASC`) |
 | | `POST /api/v1/library/import/brewfather-api` | Pull & preview/commit recipes from Brewfather API |
-| | `POST /api/v1/library/import/aha-url` | Fetch & parse AHA URL into preview payload |
+| | `POST /api/v1/library/import/aha` | Fetch & deterministically parse AHA URL (or pasted HTML/text) into Library preview payload (`published_specs`, `yeast_alternatives`, `fermentation_alternatives`, `paywall_detected`, `warnings`, `duplicate_library_id`; no scaling) |
 | | `POST /api/v1/library/import/file` | Parse uploaded Brewfather JSON, BeerXML, BeerJSON, or AHA HTML |
 | | `POST /api/v1/library` | Commit verified import into `library_recipes` |
 | | `POST /api/v1/library/{id}/convert-preview` | Run Antigravity (`agy`) + live vendor search conversion preview (with grain Lovibond ratings) |
@@ -1080,11 +1136,12 @@ When the user pastes any supplier product link into the Inventory or Order form:
 | **Batches** | `GET /api/v1/batches` | List batches (filter by status or date range) |
 | | `POST /api/v1/batches` | Create/snapshot a single batch from Recipe + Equipment Profile |
 | | `GET /api/v1/batches/{id}` | Full batch state, Brewing Recipe, allocations, BrewDayPlan, readings |
-| | `PATCH /api/v1/batches/{id}` | Update schedule date, brew-day actuals, notes |
+| | `PATCH /api/v1/batches/{id}` | Update schedule date, brew date (`brewed_at`), actual OG (`actual_og`), optional brew-day actuals & notes |
 | | `PATCH /api/v1/batches/{id}/ingredients/{ing_id}/pull` | Mark ingredient weighed/pulled on Prep sheet |
 | | `POST /api/v1/batches/{id}/commit-prep` | Atomically deduct pulled ingredients from inventory |
 | | `POST /api/v1/batches/{id}/undo-prep` | Reverse batch pull ledger entries |
-| | `POST /api/v1/batches/{id}/start-fermentation` | Assign Fermenter ID & start date |
+| | `POST /api/v1/batches/{id}/complete-brewday` | Atomically log Brew Date (`brewed_at`), Actual OG (`actual_og`), optional actuals/notes, assign Fermenter ID (`fermenter_vessel_id`), and transition to `fermenting` |
+| | `POST /api/v1/batches/{id}/start-fermentation` | Assign or update Fermenter ID & fermentation start date from Stage 4 |
 | | `POST /api/v1/batches/{id}/readings` | Log gravity/temp reading (manual or telemetry webhook) |
 | | `POST /api/v1/batches/{id}/keg` | Assign Keg ID, kegged date, FG & release fermenter |
 | | `POST /api/v1/batches/{id}/kick` | Record kicked date, release keg & complete batch |
@@ -1106,10 +1163,10 @@ When the user pastes any supplier product link into the Inventory or Order form:
   * `768px – 1023px` (Tablet — ideal for brewhouse Android tablets): Compact left icon rail (`64px`) + 2-column Brew Day / Prep layout.
   * `≥ 1024px` (Laptop/Desktop): Full left sidebar (`240px`), high-density sortable tables for Inventory/Library/Recipes, 2-panel **Multi-Batch Brew Schedule & Live Inventory Impact** workspace (ordered brew queue on left, aggregated ingredient table with red shortage highlighting on right, Save/Cancel toolbar, Past Brews tab, and Supplier Order List), and side-by-side Recipe + Spec Panel during editing.
 
-### 9.2 Brew Day Client Resilience (Mobile Phone)
-* **Timestamp-Anchored Timers:** Active Mash, Mash-Out, Boil, and Hopstand timers store `{ startedAtMs, durationMs, pausedRemainingMs }` in `localStorage`. If the user switches apps on their phone or locks the screen briefly, timers recalculate accurately from wall-clock time on resume.
-* **Screen Wake Lock API:** Custom `useWakeLock()` hook acquires `navigator.wakeLock.request('screen')` automatically on the `Prep` and `Brew Day` tabs and re-acquires on `visibilitychange`.
-* **Audio Alerts:** Uses Web Audio API synthesized chimes (zero external sound asset failures) at `T-2 min` warning and `T=0` hop addition/step completion.
+### 9.2 Brew Day Mobile Experience (Instructions & Logging)
+* **Static, Tab-Switch-Safe Instruction Sheet:** Stage 3 renders the frozen `BrewDayPlan` (Water/Strike/Mash, Ordered Boil/Hop/Misc Schedule, Chill/Pitch/Fermentation Targets) with large, wet-hand-friendly step checkoff boxes persisted in `localStorage` (`carson_brewday_checks_<batchId>`) purely for visual progress. Because timing is handled by the brewer's external kitchen timer, switching mobile apps, locking the phone, or reloading the tab has zero impact on brew day.
+* **No Built-In Timers or Wake Lock (Phase 2):** Countdown timers, Web Audio chimes, browser Screen Wake Lock hooks, and push notification scheduling are intentionally omitted from Phase 2 to keep the client lean and reliable.
+* **Primary Brew Day Log Card:** Anchored cleanly below the instructions with 48px+ inputs for **Brew Date** (`<input type="date">` defaulting to local today), **Actual OG** (numeric decimal keypad, showing Target OG inline), **Fermenter** selector (showing `Available` vs `In Use` badges from `/api/v1/vessels`), collapsible optional actuals/notes, and a single **"Save Brew Log & Start Fermentation"** action.
 
 ### 9.3 Frontend Module Structure
 ```text

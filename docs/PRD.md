@@ -2,9 +2,9 @@
 
 **Project:** Carson (Big Trees Brewing Management System)  
 **Repository:** `skullcreak/carson`  
-**Version:** 1.5  
+**Version:** 1.7  
 **Date:** December 22, 2026  
-**Status:** Active — Phase 1 Implemented & Live (`https://carson.treehouse.gotabot.ai/`); Phase 2 Brew Schedule & Supplier Order List Specification Updated
+**Status:** Active — Phase 1 Implemented & Live (`https://carson.treehouse.gotabot.ai/`); Phase 2 Stage 3 Simplified to Brew Day Instructions & Brew Log; AHA Single-URL Deterministic Library Importer Specified
 
 ---
 
@@ -15,7 +15,7 @@
 ### Core Objectives
 1. **Total Data Sovereignty & Zero Subscription Lock-In:** Permanently own all recipes (including the existing 31+ Brewfather recipes), inventory records, and brew history locally on self-hosted hardware (dedicated mini PC alongside Home Assistant and Gotabot).
 2. **Inventory-First Brewing:** Close the gap between theoretical recipes and physical stock—automatically mapping recipes to on-hand ingredients, recalculating specs on substitution, and producing direct-link vendor order lists for shortages.
-3. **Frictionless Mobile + Laptop Execution:** Provide an analytical desktop experience for recipe design, scheduling, and bulk inventory management, paired with a thumb-friendly, wet-hands-resilient mobile phone interface for ingredient prep, brew-day timers, and cellar tracking.
+3. **Frictionless Mobile + Laptop Execution:** Provide an analytical desktop experience for recipe design, scheduling, and bulk inventory management, paired with a thumb-friendly, wet-hands-resilient mobile phone interface for ingredient prep, brew-day instructions & logging, and cellar tracking.
 4. **End-to-End Vessel Tracking:** Maintain real-time visibility into what is scheduled, what is actively fermenting (by Fermenter ID and start date), and what is packaged/on tap (by Keg ID and kegging date).
 
 ---
@@ -27,7 +27,7 @@
 * **Storage Footprint:** Bulk grain sacks and specialty malts stored in numbered bins/shelves, hops in freezer drawers, yeast in a refrigerator, and miscellaneous brewing supplies across distinct storage locations.
 * **Device Usage Patterns:**
   * **Laptop / Desktop:** Importing recipes from Brewfather/AHA, building the multi-week brew schedule, ordering ingredients from suppliers (MoreBeer, Yakima Valley Hops, etc.), and adjusting equipment profiles.
-  * **Mobile Phone / Tablet:** Walking the storage area to weigh and pull ingredients ("Prep Mode"), following mash/boil/hop-addition instructions and timers next to the kettle ("Brew Day Mode"), and logging fermenter/keg transitions in the cellar.
+  * **Mobile Phone / Tablet:** Walking the storage area to weigh and pull ingredients ("Prep Mode"), following mash/boil/hop-addition instructions and logging brew date, OG, and fermenter assignment next to the kettle ("Brew Day Mode"), and tracking fermenter/keg transitions in the cellar.
 * **Measurement Conventions:** Primary display in **US Imperial** (`lb`/`oz`, `gal`, `°F`, **Lovibond `°L`** for malt color, `SG`), with full support for lossless **Metric** (`kg`/`g`, `L`, `°C`, `EBC`) toggling and exact conversion from Brewfather's metric exports.
 
 ---
@@ -50,7 +50,7 @@ The Library is the immutable/archival catalog of candidate recipes imported from
 | ID | Requirement | Priority |
 |---|---|---|
 | **LIB-01** | **Brewfather Import (API & File):** Support importing recipes directly via Brewfather API credentials (bulk sync of all existing recipes) AND via uploaded Brewfather `.json`, BeerXML (`.xml`), or BeerJSON (`.json`) files. | P0 |
-| **LIB-02** | **American Homebrewers Association (AHA) Import:** Support importing recipes by pasting an AHA recipe URL (`homebrewersassociation.org/...`) or uploading saved AHA recipe HTML/BeerXML. Parse recipe name, style, batch size, fermentables, hops, yeast, misc, mash/boil instructions, and notes into a structured preview modal for user verification before saving. | P0 |
+| **LIB-02** | **American Homebrewers Association (AHA) Deterministic Single-URL Import:** Support importing individual AHA recipes directly into the **Recipe Library** (`library_recipes` only—never directly into My Recipes) by pasting a public AHA recipe URL (`homebrewersassociation.org/homebrew-recipe/...`) or pasting/uploading saved AHA HTML/text/BeerXML for member-gated recipes. Use a **100% deterministic, section-aware parser** (no LLM calls during import) with **zero scaling on import**—preserving AHA's exact published Yield (batch size), Efficiency, OG/FG/ABV/IBU/SRM specs, and original ingredient quantities verbatim. Extract Title, Author attribution, Style, Fermentables (with inline Lovibond `°L` & type), Hops (all addition types & timings), Water (6-ion target `WaterProfile` + water salt misc additions), Yeast (primary + selectable strain alternatives when AHA lists multiple options), Additional Items (including quantity-less finings/miscs), multi-step Mash & Fermentation schedules from Brewing Notes, and clean Notes (isolating Partial Mash / Extract variants so they never mix into All-Grain fermentables). Detect member paywalls without bypassing them, and display side-by-side **Published vs. Calculated** reconciliation warnings inside the Library Import Preview Modal before saving. | P0 |
 | **LIB-03** | **Alphabetical Sorting, Search & Filtering:** Sort Library recipes case-insensitively alphabetically by name (`A–Z`). Search by title, author, BJCP style, source (`Brewfather`, `AHA`, `BeerXML`, `BeerJSON`, `Manual`), tags, or ingredient name; display BJCP style code badges on library cards. | P0 |
 | **LIB-04** | **Complete Read-Only Reference View:** Display full recipe specs cleanly without accidental edits: **BJCP Style** (style code, name, category, and recipe-vs-target range checks for OG, FG, ABV, IBU, SRM—without redundant BJCP header/guide chrome), **Fermentables** (with Lovibond `°L`), **Hops**, **Yeast**, **Misc Ingredients** (preserving display units such as `g`, `ml`, `oz`, `tsp`, `items`, `pkg` plus minute/day timing), **Mash Profile** (profile name + each step's temperature & minutes), **Fermentation Profile** (profile name + each step's temperature & days), **Water Profile** (target/source name, 6-ion ppm grid `Ca²⁺/Mg²⁺/Na⁺/Cl⁻/SO₄²⁻/HCO₃⁻`, mash pH, water pH, `SO₄:Cl` ratio), Source URL, and Notes. Existing imported recipes are automatically hydrated from stored `raw_import_payload`. | P0 |
 | **LIB-05** | **Antigravity-Powered Promote to Recipes ("Select to Brew"):** Library recipes retain freeform text descriptions for malt names, hop varieties, and yeast names. When selecting a Library recipe to add to **My Recipes**, Carson invokes **Antigravity (`agy`)** to convert each ingredient into a matching item from your vendor-backed **Inventory**. For grains/fermentables, the conversion prompt, API payload, and review UI surface **Lovibond (`°L`) ratings for both the recipe grain and every suggested grain** (matched inventory item, recommended inventory substitute, inventory dropdown options, and live vendor search candidates). When missing from Inventory, the agent recommends a close substitute AND searches the priority-ranked Approved Vendors to recommend verified vendor product links addable in one click (`Qty = 0`, blank location). | P0 |
@@ -121,19 +121,21 @@ The **Batches** module manages the complete lifecycle of every brew across **fiv
 | **BAT-08** | **Interactive Weigh & Pull Checkoff:** Let the brewer check off each ingredient as it is weighed and optionally override the actual pulled amount (e.g., pulled `1.52 oz` instead of `1.50 oz`). | P0 |
 | **BAT-09** | **Atomic Inventory Deduction:** Once ingredients are checked off, provide a prominent **"Deduct Pulled Ingredients from Inventory"** action that atomically decrements each linked inventory item in a single transaction, marks the batch as `Prepped`, and prevents accidental double-deduction. Support a controlled **"Undo / Re-open Prep"** action that cleanly reverses ledger entries if needed. | P0 |
 
-#### Stage 3: Brew Day Instructions & Live Guide
+#### Stage 3: Brew Day Instructions & Brew Log
+> **Scope Boundary (No Built-In Timers for Now):** Stage 3 is intentionally designed as a clean, scannable **brew-day instruction sheet and brew-log form**—the brewer runs brew day using an external kitchen timer. Built-in countdown timers, audio chimes, push/phone alarms, and Screen Wake Lock orchestration are **not** built in Phase 2 (deferred to a future phase if ever desired).
+
 | ID | Requirement | Priority |
 |---|---|---|
 | **BAT-10** | **Calculated Water & Mash Plan:** Display clear, calculated brew-day numbers derived from the batch grain bill and Equipment Profile: **Strike Water Volume**, **Strike Water Temperature**, **Target Mash Temperature(s)** & duration, **Mash-Out Temperature** & duration, and **Sparge Water Volume & Temperature** (or full-volume No-Sparge/BIAB mode). | P0 |
-| **BAT-11** | **Ordered Hop & Misc Schedule:** Display the boil duration, target **Pre-Boil Volume & Gravity**, and chronological additions (First Wort, Boil `60m`/`15m`/`1m`, Flameout, Hopstand/Whirlpool with target temp). | P0 |
-| **BAT-12** | **Interactive Timers & Screen Wake Lock:** Provide built-in **Mash**, **Mash-Out**, **Boil**, and **Hopstand** countdown timers with visual + audio alerts for upcoming hop additions, and enable the browser **Screen Wake Lock API** so the mobile screen stays awake next to the kettle. | P0 |
-| **BAT-13** | **Pitch & Fermentation Target Handoff:** Display target chill/pitch temperature, yeast to pitch, and target **Fermentation Temperature** schedule directly at the end of the Brew Day view. | P0 |
-| **BAT-14** | **Brew Day Actuals Logging:** Lightweight tap-to-enter fields for actual Pre-Boil Gravity, Post-Boil/Original Gravity (OG), Volume into Fermenter, Mash Temp/pH, and freeform brew-day notes. | P0 |
+| **BAT-11** | **Ordered Boil, Hop & Misc Instructions:** Display the boil duration, target **Pre-Boil Volume & Gravity**, and chronological additions (First Wort, Boil `60m`/`15m`/`1m`, Flameout, Hopstand/Whirlpool with target temp) with lightweight tap-to-checkoff step boxes for visual reference alongside an external kitchen timer. | P0 |
+| **BAT-12** | **Brew Day Log (Brew Date, Actual OG & Fermenter Assignment):** Provide a prominent, thumb-friendly **Log Brew Day** form directly on the Stage 3 screen to record: (1) **Actual Brew Date** (`YYYY-MM-DD`, defaulting to today and tracked separately from the planned `scheduled_brew_date`), (2) **Actual Original Gravity (`OG`)** alongside the recipe's Target OG, and (3) **Fermenter Assignment** (selected from the managed Fermenter Registry such as `FV-1`, `FV-2`, clearly indicating `Available` vs `In Use`). Submitting this log atomically marks the chosen fermenter `In Use`, sets `fermentation_started_at` to the logged brew date (unless overridden), and transitions the batch into `Fermenting`. | P0 |
+| **BAT-13** | **Pitch & Fermentation Target Handoff:** Display target chill/pitch temperature, yeast to pitch, and target **Fermentation Temperature** schedule directly at the end of the Brew Day instructions above the Brew Day Log form. | P0 |
+| **BAT-14** | **Optional Additional Brew Day Actuals & Notes:** Provide lightweight optional fields alongside the primary Brew Date / OG / Fermenter inputs for actual Pre-Boil Gravity, Volume into Fermenter, Mash Temp/pH, and freeform brew-day notes—all editable after saving. | P1 |
 
 #### Stage 4: Fermentation Tracking
 | ID | Requirement | Priority |
 |---|---|---|
-| **BAT-15** | **Start Fermentation:** Transition a batch into `Fermenting` by recording the **Fermenter ID** (selected from a managed list of fermenters such as `FV-1`, `FV-2`, showing which ones are currently free or occupied) and the **Fermentation Start Date**. | P0 |
+| **BAT-15** | **Active Fermentation & Fermenter Management:** Display batches transitioned into `Fermenting` from Stage 3 (carrying forward the logged **Brew Date**, **Actual OG**, and assigned **Fermenter ID**), and allow starting fermentation directly from Stage 4 or updating the **Fermenter ID** / **Fermentation Start Date** if needed (showing which fermenters are currently free or occupied). | P0 |
 | **BAT-16** | **Fermentation Schedule & Temperature Targets:** Display active fermentation days elapsed (`Day 6 of 14`), current target temperature step (e.g., Primary `68°F` → Diacetyl Rest `72°F` → Cold Crash `36°F`), and upcoming dry-hop/addition dates. | P0 |
 | **BAT-17** | **Gravity & Temperature Log:** Allow logging manual gravity (`SG` or `°P`) and temperature readings with auto-calculated current ABV and apparent attenuation %, plus a clean time-series chart. | P1 |
 | **BAT-18** | **Telemetry Webhook Ready (Future-Proofing):** Expose a simple batch telemetry endpoint so future Tilt / RAPT Pill / iSpindel / Home Assistant integrations can stream live gravity & temperature directly into the active fermenter. | P2 |
@@ -179,7 +181,7 @@ Carson is designed as a **Responsive Progressive Web App (PWA)** with a single c
   8. **Settings** (`/settings`) — Units (US/Metric/Hybrid), Brewfather API Sync, Backup/Export.
 
 #### Mobile Phone Navigation (`< 768px`)
-* **Fixed Top App Bar (56px):** Current section title, primary quick action button (e.g., `+ Import`, `+ Add Stock`, `Start Timer`), and top-right Gear icon opening the **Equipment & Settings** drawer.
+* **Fixed Top App Bar (56px):** Current section title, primary quick action button (e.g., `+ Import`, `+ Add Stock`, `Log Brew`), and top-right Gear icon opening the **Equipment & Settings** drawer.
 * **Fixed Bottom Tab Bar (64px, safe-area aware, 5 thumb-zone items):**
   1. **Home** (`/`) — Cellar snapshot (Fermenters + Kegs) & "Resume Active Brew Day" banner.
   2. **Batches** (`/batches`) — Active Brew Day / Prep / Fermenting / Scheduled cards.
@@ -204,7 +206,7 @@ Carson is designed as a **Responsive Progressive Web App (PWA)** with a single c
 │   └── /batches/:id               Batch Workspace (Sticky Stage Stepper):
 │       ├── ?tab=recipe            1. Brewing Recipe Snapshot
 │       ├── ?tab=prep              2. Ingredient Prep / Pull Sheet (By Location + Deduct Stock)
-│       ├── ?tab=brewday           3. Brew Day Guide (Water, Mash, Mash-Out, Hop Timers, Actuals)
+│       ├── ?tab=brewday           3. Brew Day Instructions & Log (Water, Mash, Boil/Hops, Brew Date, OG & Fermenter)
 │       ├── ?tab=fermentation      4. Fermentation Tracker (Fermenter ID, Start Date, Temps, Readings)
 │       └── ?tab=serving           5. Serving & Kegging (Keg ID, Kegged Date, FG/ABV, Mark Kicked)
 ├── /equipment                     Equipment Profiles (BrewZilla 65L), Fermenter Registry, Keg Registry & Approved Vendors
@@ -242,18 +244,19 @@ Carson is designed as a **Responsive Progressive Web App (PWA)** with a single c
 |  Big Trees Brew  |  (1) Recipe   (2) Prep   [3] Brew Day   (4) Ferm   (5) Keg       |
 |------------------|------------------------------------------------------------------+
 |  Dashboard       |  +-----------------------------+  +----------------------------+ |
-|  > Batches       |  | WATER & MASH INSTRUCTIONS   |  | LIVE BREW TIMER            | |
-|  Recipes         |  | Strike Water: 5.25 gal      |  |    MASH STEP 1 (60 min)    | |
-|  Inventory       |  | Strike Temp:  164.5 °F      |  |         42 : 18            | |
-|  Library         |  | Mash Target:  153.0 °F      |  |  [ Pause ]    [ +5 min ]   | |
-|  --------------  |  | Mash Out:     168.0 °F (10m)|  +----------------------------+ |
-|  Equipment       |  | Sparge Water: 3.10 gal 170°F|  | HOP & BOIL SCHEDULE (60m)  | |
-|  Settings        |  +-----------------------------+  | [x] 60m Northern Brewer    | |
-|                  |  +-----------------------------+  |     1.50 oz (8.0% AA)      | |
-|                  |  | BREW DAY ACTUALS            |  | [ ] 1m  Willamette         | |
-|                  |  | Pre-Boil SG: [ 1.053 ]      |  |     2.00 oz (5.5% AA)      | |
-|                  |  | Actual OG:   [ 1.068 ]      |  | [ ] Pitch: 68°F SafAle US  | |
-|                  |  +-----------------------------+  +----------------------------+ |
+|  > Batches       |  | WATER & MASH INSTRUCTIONS   |  | BOIL & HOP SCHEDULE (60m)  | |
+|  Recipes         |  | Strike Water: 5.25 gal      |  | [x] 60m Northern Brewer    | |
+|  Inventory       |  | Strike Temp:  164.5 °F      |  |     1.50 oz (8.0% AA)      | |
+|  Library         |  | Mash Target:  153.0 °F (60m)|  | [ ] 1m  Willamette         | |
+|  --------------  |  | Mash Out:     168.0 °F (10m)|  |     2.00 oz (5.5% AA)      | |
+|  Equipment       |  | Sparge Water: 3.10 gal 170°F|  | [ ] Pitch: 68°F SafAle US  | |
+|  Settings        |  +-----------------------------+  +----------------------------+ |
+|                  |  +-------------------------------------------------------------+ |
+|                  |  | LOG BREW DAY & SEND TO FERMENTER                            | |
+|                  |  | Brew Date: [ 2026-12-27 ]   Actual OG: [ 1.068 ] (Tgt 1.065)| |
+|                  |  | Fermenter: [ FV-1 (Available) v ]   Notes: [ ...          ] | |
+|                  |  |                      [ Save Brew Log & Start Fermentation ] | |
+|                  |  +-------------------------------------------------------------+ |
 +------------------+------------------------------------------------------------------+
 ```
 
@@ -291,8 +294,8 @@ Carson is designed as a **Responsive Progressive Web App (PWA)** with a single c
 ```
 
 ### 4.4 Mobile UX Non-Negotiables
-* **48px Minimum Touch Targets:** All checkboxes, stepper tabs, timer buttons, and quantity steppers sized for wet/sticky hands during brew day.
-* **Screen Wake Lock:** Active automatically on the `Prep` and `Brew Day` tabs (with a clear toggle pill `"Keep Screen Awake: ON"`).
+* **48px Minimum Touch Targets:** All checkboxes, stepper tabs, form inputs, action buttons, and quantity steppers sized for wet/sticky hands during brew day.
+* **Tab-Switch & Reload Safe:** Because Stage 3 is an instruction checklist and brew-log form (paired with an external kitchen timer), switching phone apps, locking the screen, or reloading the page never disrupts brew day.
 * **High-Contrast Legibility:** Clear typography and dark-mode option for dim garage/cellar lighting.
 * **PWA Installable:** Manifest + icons so Carson launches full-screen from iOS/Android home screens without browser chrome.
 
@@ -306,7 +309,7 @@ Carson is designed as a **Responsive Progressive Web App (PWA)** with a single c
 | **Performance** | Page transitions `< 150ms`; brewing math recalculation `< 50ms` client-side; instant full-text search across hundreds of recipes and inventory items. |
 | **Data Integrity** | All inventory deductions, order receipts, and fermenter/keg handoffs execute inside ACID SQLite transactions with foreign-key enforcement and audit logging. |
 | **Backup & Portability** | Single-file SQLite database (WAL mode) with automated daily backup script and one-click JSON/BeerXML export from Settings. |
-| **Reliability on Brew Day** | Timers run locally in browser state backed by absolute end timestamps (`Date.now()`) so brief phone sleep or LAN hiccups never lose countdown accuracy. |
+| **Reliability on Brew Day** | Frozen brew-day instructions load from SQLite and step checkoffs persist locally in the browser; switching tabs, locking the phone, or refreshing never loses instructions or logged brew-day entries. |
 | **Security** | Designed for trusted LAN/Tailscale access with optional lightweight single-user PIN/password session auth; Brewfather API keys encrypted or stored strictly server-side (never exposed to browser JS). |
 
 ---
@@ -325,13 +328,14 @@ Carson is designed as a **Responsive Progressive Web App (PWA)** with a single c
 * **Multi-Batch Brew Schedule** (plan multiple batches from My Recipes with internal Carson brew dates and zero external calendar integration; reorder & remove batches; explicit **Save / Cancel** draft editing; live aggregated ingredient totals & **red-highlighted inventory shortages**; automatic **Past Brews** list for dates `< today` with Delete & Change Brew Date to move back into Current Schedule) & Batch numbering/snapshotting.
 * **Supplier-Grouped Order List** generated from the saved Brew Schedule (each ingredient directly clickable to open the supplier's product page) and "Receive to Inventory" workflow.
 * **Prep / Pull Sheet** grouped by storage location with atomic inventory deduction & undo.
-* **Brew Day Guide** (calculated strike/sparge water, mash/mash-out temps, boil/hop schedule, live timers, Screen Wake Lock, actuals logging).
-* **Fermentation** (Fermenter ID, start date, temp profile, readings) & **Serving** (Keg ID, kegged date, FG/ABV, mark kicked) + Active Cellar Dashboard.
+* **Brew Day Instructions & Brew Log** (calculated strike/sparge water, mash/mash-out temps, ordered boil/hop/misc instructions with step checkoffs, plus Brew Date, Actual OG, Fermenter assignment, and optional notes/actuals; no built-in timers).
+* **Fermentation** (linked Fermenter ID, brew/start date, temp profile, readings) & **Serving** (Keg ID, kegged date, FG/ABV, mark kicked) + Active Cellar Dashboard.
 
 ### Phase 3 — Automation & Ecosystem Integration
 * Home Assistant / Tilt / RAPT Pill / iSpindel webhook ingestion for live fermentation gravity & temperature graphs.
 * Optional MCP Server or API hooks so **Gotabot** can answer questions like *"What's on tap?"*, *"What do I need to order for next weekend's brew?"*, or *"Send me a Signal reminder when dry hop day arrives."*
 * Water chemistry salt calculator & yeast starter calculator.
+* Optional server-backed brew-day timers & critical push alerts (Home Assistant / Web Push) or dedicated mobile companion app if automated phone alarms are desired later.
 
 ---
 
@@ -339,7 +343,7 @@ Carson is designed as a **Responsive Progressive Web App (PWA)** with a single c
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| **AHA Website Structure Changes / Paywall** | Direct URL scraping of `homebrewersassociation.org` could break if AHA changes HTML markup or gates recipes behind member login. | Implement a multi-strategy importer: (1) structured HTML/JSON-LD parser for public AHA URLs, (2) upload saved `.html` / BeerXML / paste-text fallback, and (3) mandatory interactive Review & Edit modal before import commits. |
+| **AHA Website Structure Changes / Paywall** | Direct URL fetching of `homebrewersassociation.org` could break if AHA changes HTML markup or gates recipes behind member login. | Implement a deterministic, section-aware AHA DOM parser with: (1) explicit paywall detection + paste-text / uploaded `.html` / BeerXML fallback (never bypassing paywalls), (2) automatic Published-vs-Calculated spec reconciliation warnings (`OG`, `FG`, `ABV`, `IBU`, `SRM`) to flag markup drift immediately, and (3) mandatory interactive Library Import Preview Modal before saving to `library_recipes`. |
 | **Ingredient Name Mismatches (Recipe vs. Inventory)** | Recipes call for `"Pale Malt, 2-Row"` while inventory has `"Rahr 2-Row"` or `"Maris Otter"`. | Normalize names + maintain a reusable `ingredient_aliases` mapping table that learns from the brewer's previous substitutions, plus fallback matching by category & Lovibond proximity. |
 | **Double-Deduction of Inventory During Prep** | Tapping "Deduct Inventory" twice could corrupt stock balances. | Enforce idempotent `inventory_deducted_at` state + unique constraint per `(batch_ingredient_id, transaction_type='batch_pull')` in the ledger, with an explicit audited Undo/Re-pull action. |
 | **Unit Drift (Metric API vs. Imperial Brewer)** | Rounding errors when converting Brewfather `kg`/`L`/`°C` to `lb`/`oz`/`gal`/`°F`. | Store all quantities in canonical base units (`grams`, `milliliters`, `°C`, `°L`, `SG`) using high-precision floats/decimals and format cleanly only at the UI boundary. |
