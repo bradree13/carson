@@ -288,3 +288,44 @@ def test_inventory_patch_category_and_unit_kind(client: TestClient):
     assert r4.status_code == 200
     assert r4.json()["category"] == "fermentable"
     assert r4.json()["unit_kind"] == "mass_g"
+
+
+def test_settings_aha_credentials_masking_and_persistence(client):
+    from carson.db import get_db
+    from carson.routers.settings import load_aha_credentials
+
+    # Save AHA credentials
+    resp = client.put(
+        "/api/v1/settings",
+        json={"aha": {"username": "brewer@example.com", "password": "super-secret-aha-password"}},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["aha"]["username"] == "brewer@example.com"
+    assert body["aha"]["has_password"] is True
+    assert body["aha"]["password"] == ""
+
+    # Server-side helper loads raw password
+    with get_db() as conn:
+        u, p = load_aha_credentials(conn)
+    assert (u, p) == ("brewer@example.com", "super-secret-aha-password")
+
+    # Updating username without resending password preserves saved password
+    resp2 = client.put(
+        "/api/v1/settings",
+        json={"aha": {"username": "brad@bigtrees.beer"}},
+    )
+    assert resp2.status_code == 200
+    assert resp2.json()["aha"]["has_password"] is True
+    assert resp2.json()["aha"]["password"] == ""
+    with get_db() as conn:
+        u2, p2 = load_aha_credentials(conn)
+    assert (u2, p2) == ("brad@bigtrees.beer", "super-secret-aha-password")
+
+    # Explicit clear_password wipes stored password
+    resp3 = client.put(
+        "/api/v1/settings",
+        json={"aha": {"username": "brad@bigtrees.beer", "clear_password": True}},
+    )
+    assert resp3.status_code == 200
+    assert resp3.json()["aha"]["has_password"] is False

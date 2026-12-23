@@ -7,12 +7,18 @@ from typing import Any
 from fastapi import APIRouter, Body, File, HTTPException, Query, UploadFile
 
 from carson.db import get_db, new_id, utc_now
+from carson.routers.settings import load_aha_credentials
 from carson.engine.brewing import calculate_recipe_summary
 from carson.engine.converter import (
     RecipeConversionPreview,
     convert_library_recipe_ingredients,
 )
-from carson.importers.aha import fetch_aha_recipe_url, parse_aha_html, parse_aha_text
+from carson.importers.aha import (
+    fetch_aha_recipe_url_detailed,
+    parse_aha_html_detailed,
+    parse_aha_text_detailed,
+    reconcile_published_specs,
+)
 from carson.importers.brewfather import (
     fetch_brewfather_recipes_api,
     parse_uploaded_recipe_file,
@@ -233,24 +239,39 @@ async def import_aha_recipe(req: AhaImportRequest) -> ImportPreviewItem:
 
     try:
         if req.url and not req.raw_text:
-            rec, warnings = await fetch_aha_recipe_url(req.url)
+            with get_db() as conn:
+                aha_user, aha_pass = load_aha_credentials(conn)
+            parsed = await fetch_aha_recipe_url_detailed(
+                req.url,
+                aha_username=aha_user,
+                aha_password=aha_pass,
+            )
         else:
             raw = req.raw_text or ""
-            if "<html" in raw.lower() or "<body" in raw.lower():
-                rec, warnings = parse_aha_html(raw, source_url=req.url or "")
+            if "<html" in raw.lower() or "<body" in raw.lower() or "<article" in raw.lower():
+                parsed = parse_aha_html_detailed(raw, source_url=req.url or "")
             else:
-                rec, warnings = parse_aha_text(raw, source_url=req.url or "")
+                parsed = parse_aha_text_detailed(raw, source_url=req.url or "")
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not import AHA recipe: {exc}") from exc
 
+    summary = _calc_summary(parsed.recipe)
+    warnings = list(parsed.warnings)
+    if not parsed.paywall_detected:
+        warnings.extend(reconcile_published_specs(summary, parsed.published_specs))
+
     with get_db() as conn:
-        dup_id = _find_duplicate(conn, rec)
+        dup_id = _find_duplicate(conn, parsed.recipe)
 
     return ImportPreviewItem(
-        recipe=rec,
-        summary=_calc_summary(rec),
+        recipe=parsed.recipe,
+        summary=summary,
         warnings=warnings,
         duplicate_library_id=dup_id,
+        published_specs=parsed.published_specs,
+        yeast_alternatives=parsed.yeast_alternatives,
+        fermentation_alternatives=parsed.fermentation_alternatives,
+        paywall_detected=parsed.paywall_detected,
     )
 
 
@@ -258,11 +279,12 @@ async def import_aha_recipe(req: AhaImportRequest) -> ImportPreviewItem:
 async def import_recipe_file(file: UploadFile = File(...), commit: bool = Query(default=False)) -> dict[str, Any]:
     raw = await file.read()
     filename = file.filename or "recipe.json"
+    aha_detail = None
     try:
         if filename.lower().endswith((".html", ".htm")):
-            rec, warnings = parse_aha_html(raw.decode("utf-8", errors="replace"), source_url="")
-            parsed = [rec]
-            per_warnings = [warnings]
+            aha_detail = parse_aha_html_detailed(raw.decode("utf-8", errors="replace"), source_url="")
+            parsed = [aha_detail.recipe]
+            per_warnings = [list(aha_detail.warnings)]
         else:
             parsed = parse_uploaded_recipe_file(filename, raw)
             per_warnings = [[] for _ in parsed]
@@ -280,15 +302,25 @@ async def import_recipe_file(file: UploadFile = File(...), commit: bool = Query(
         return {"imported_count": len(saved_ids), "library_ids": saved_ids}
 
     with get_db() as conn:
-        previews = [
-            ImportPreviewItem(
-                recipe=rec,
-                summary=_calc_summary(rec),
-                warnings=w,
-                duplicate_library_id=_find_duplicate(conn, rec),
-            ).model_dump()
-            for rec, w in zip(parsed, per_warnings)
-        ]
+        previews = []
+        for idx, (rec, w) in enumerate(zip(parsed, per_warnings)):
+            summary = _calc_summary(rec)
+            item_warnings = list(w)
+            pub_specs = aha_detail.published_specs if (aha_detail and idx == 0) else None
+            if pub_specs and not (aha_detail and aha_detail.paywall_detected):
+                item_warnings.extend(reconcile_published_specs(summary, pub_specs))
+            previews.append(
+                ImportPreviewItem(
+                    recipe=rec,
+                    summary=summary,
+                    warnings=item_warnings,
+                    duplicate_library_id=_find_duplicate(conn, rec),
+                    published_specs=pub_specs,
+                    yeast_alternatives=aha_detail.yeast_alternatives if (aha_detail and idx == 0) else [],
+                    fermentation_alternatives=aha_detail.fermentation_alternatives if (aha_detail and idx == 0) else {},
+                    paywall_detected=aha_detail.paywall_detected if (aha_detail and idx == 0) else False,
+                ).model_dump()
+            )
     return {"previews": previews, "count": len(previews)}
 
 

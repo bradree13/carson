@@ -13,7 +13,7 @@ MALT_REFERENCE: list[tuple[str, float, float, str]] = [
     (r"wheat malt|white wheat|red wheat", 2.3, 1.038, "base_malt"),
     (r"flaked oats|oats", 1.0, 1.033, "adjunct"),
     (r"flaked wheat|flaked barley|flaked corn|flaked rice", 1.5, 1.035, "adjunct"),
-    (r"carapils|dextrine|carafoam", 1.5, 1.033, "crystal_caramel"),
+    (r"carapils|dextrine?|carafoam", 1.5, 1.033, "crystal_caramel"),
     (r"biscuit|victory|abbey|aromatic", 23.0, 1.035, "crystal_caramel"),
     (r"honey malt", 25.0, 1.037, "crystal_caramel"),
     (r"melanoidin", 27.0, 1.037, "crystal_caramel"),
@@ -27,7 +27,7 @@ MALT_REFERENCE: list[tuple[str, float, float, str]] = [
     (r"pale chocolate", 200.0, 1.032, "roasted"),
     (r"chocolate", 350.0, 1.030, "roasted"),
     (r"black patent|black malt", 500.0, 1.028, "roasted"),
-    (r"roasted barley", 300.0, 1.028, "roasted"),
+    (r"roast(?:ed)?\s+barley", 300.0, 1.028, "roasted"),
     (r"candi sugar|dextrose|corn sugar|table sugar|sucrose", 1.0, 1.046, "sugar"),
     (r"dark candi|candi syrup", 80.0, 1.032, "sugar"),
     (r"honey\b", 2.0, 1.035, "sugar"),
@@ -41,8 +41,10 @@ def guess_malt_specs(name: str) -> tuple[float, float, str]:
     """Return (lovibond, potential_sg, fermentable_type) from a malt name."""
     low = name.lower()
 
-    # Check explicit Lovibond in name first, e.g. 'Caramel 120L', 'Crystal 40°L', 'Cara 45'
+    # Check explicit Lovibond in name first, e.g. 'Caramel 120L', 'Crystal 40°L', '20L crystal malt', 'Cara 45'
     m_lov = re.search(r"(?:caramel|crystal|cara)[^0-9]*?(\d{1,3})\s*°?\s*l?\b", low)
+    if not m_lov:
+        m_lov = re.search(r"\b(\d{1,3})\s*°?\s*l\b[^a-z]*(?:caramel|crystal|cara)\b", low)
     if m_lov:
         lov = float(m_lov.group(1))
         return (lov, 1.034, "crystal_caramel")
@@ -56,8 +58,12 @@ def guess_malt_specs(name: str) -> tuple[float, float, str]:
 
     for pattern, lov, ppg, ftype in MALT_REFERENCE:
         if re.search(pattern, low):
-            return (explicit_lov if explicit_lov is not None else lov, ppg, ftype)
+            final_lov = explicit_lov if explicit_lov is not None else lov
+            final_type = "crystal_caramel" if (ftype == "base_malt" and explicit_lov is not None and explicit_lov >= 15.0) else ftype
+            return (final_lov, ppg, final_type)
 
+    if explicit_lov is not None and explicit_lov >= 15.0:
+        return (explicit_lov, 1.034, "crystal_caramel")
     return (explicit_lov if explicit_lov is not None else 2.5, 1.036, "base_malt")
 _NON_FERMENTABLE_TITLE_RE = re.compile(
     r"\b(yeast|hops?|pellets?|beer\s+kit|brewing\s+kit|recipe\s+kit|extract\s+kit|all[-\s]grain\s+kit|brewzilla|kettle|fermenter|keg|carboy|chiller|hydrometer)\b",

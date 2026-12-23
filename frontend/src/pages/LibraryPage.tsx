@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   CheckCircle2,
   CloudDownload,
@@ -17,10 +17,12 @@ import {
 } from 'lucide-react';
 import {
   api,
+  ImportPreviewItem,
   IngredientMappingChoice,
   InventoryItem,
   LibraryRecipe,
   RecipeConversionPreview,
+  RecipeYeast,
 } from '../api/client';
 import { RecipeDetailContent } from '../components/RecipeDetailContent';
 import { SrmSwatch } from '../components/SrmSwatch';
@@ -541,7 +543,8 @@ function ImportRecipeModal({ onClose }: { onClose: () => void }) {
   const [bfKey, setBfKey] = useState('');
   const [ahaUrl, setAhaUrl] = useState('');
   const [ahaText, setAhaText] = useState('');
-  const [preview, setPreview] = useState<any | null>(null);
+  const [preview, setPreview] = useState<ImportPreviewItem | null>(null);
+  const [yeastChoices, setYeastChoices] = useState<RecipeYeast[]>([]);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -569,18 +572,55 @@ function ImportRecipeModal({ onClose }: { onClose: () => void }) {
   async function handleAhaPreview() {
     setBusy(true);
     setErrorMsg(null);
+    setStatusMsg(null);
     setPreview(null);
+    setYeastChoices([]);
     try {
       const res = await api.importAhaRecipe({
         url: ahaUrl.trim() || undefined,
         raw_text: ahaText.trim() || undefined,
       });
       setPreview(res);
+      const primary = res.recipe.recipe_spec.yeasts ?? [];
+      const alts = res.yeast_alternatives ?? [];
+      setYeastChoices([...primary, ...alts]);
     } catch (err: any) {
       setErrorMsg(err.message);
     } finally {
       setBusy(false);
     }
+  }
+
+  function handleSelectYeast(chosen: RecipeYeast) {
+    if (!preview) return;
+    const altsMap = preview.fermentation_alternatives ?? {};
+    const label = `${chosen.lab} ${chosen.code} ${chosen.name}`.toLowerCase();
+    const matchedKey =
+      (label.includes('wlp810') || label.includes('2112') || label.includes('california lager') || label.includes('san francisco')) && altsMap.hybrid_lager
+        ? 'hybrid_lager'
+        : (label.includes('lager') || label.includes('s-23') || label.includes('34/70')) && (altsMap.lager || altsMap.hybrid_lager)
+        ? (altsMap.lager ? 'lager' : 'hybrid_lager')
+        : altsMap.ale
+        ? 'ale'
+        : null;
+
+    const nextSpec = {
+      ...preview.recipe.recipe_spec,
+      yeasts: [chosen],
+      ...(matchedKey
+        ? {
+            fermentation_steps: altsMap[matchedKey],
+            fermentation_profile_name: matchedKey.replace(/_/g, ' ').replace(/\w/g, (c) => c.toUpperCase()),
+          }
+        : {}),
+    };
+    setPreview({
+      ...preview,
+      recipe: {
+        ...preview.recipe,
+        recipe_spec: nextSpec,
+      },
+    });
   }
 
   async function handleFileUpload(file: File) {
@@ -671,37 +711,132 @@ function ImportRecipeModal({ onClose }: { onClose: () => void }) {
           {tab === 'aha' && (
             <div className="space-y-3">
               <p className="text-xs text-slate-400">
-                Paste an American Homebrewers Association recipe URL, OR paste copied recipe text if the page requires AHA member login.
+                Paste a public American Homebrewers Association recipe URL to deterministically import into your <strong>Recipe Library</strong> (unscaled, preserving AHA&apos;s published Yield &amp; Efficiency). For member-gated recipes, paste the copied recipe text or HTML below.
               </p>
               <input value={ahaUrl} onChange={(e) => setAhaUrl(e.target.value)} placeholder="https://homebrewersassociation.org/homebrew-recipe/..." className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm" />
-              <textarea rows={5} value={ahaText} onChange={(e) => setAhaText(e.target.value)} placeholder="Optional: Paste AHA recipe text…" className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs font-mono" />
+              <textarea
+                rows={preview?.paywall_detected ? 6 : 4}
+                value={ahaText}
+                onChange={(e) => setAhaText(e.target.value)}
+                placeholder={preview?.paywall_detected ? 'Paste the copied AHA recipe text or saved page HTML here, then click Parse & Preview…' : 'Optional: Paste AHA recipe text or HTML (for member-only recipes)…'}
+                className={`w-full px-3.5 py-2.5 bg-slate-950 border rounded-xl text-xs font-mono ${
+                  preview?.paywall_detected ? 'border-amber-500/60' : 'border-slate-800'
+                }`}
+              />
               <button onClick={handleAhaPreview} disabled={busy || (!ahaUrl.trim() && !ahaText.trim())} className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-50 font-semibold text-sm">
                 {busy ? 'Parsing AHA Recipe…' : 'Parse & Preview Recipe'}
               </button>
 
               {preview && (
-                <div className="bg-slate-950 border border-amber-500/40 rounded-xl p-4 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <input
-                      value={preview.recipe.name}
-                      onChange={(e) => setPreview({ ...preview, recipe: { ...preview.recipe, name: e.target.value } })}
-                      className="font-bold text-sm bg-transparent border-b border-slate-700 focus:border-amber-400 outline-none flex-1 mr-2"
-                    />
-                    <span className="text-xs font-mono text-amber-300">
-                      OG {preview.summary.og.toFixed(3)} · {preview.summary.abv_pct.toFixed(1)}% · {preview.summary.ibu.toFixed(0)} IBU
-                    </span>
-                  </div>
-                  <div className="text-xs text-slate-400">
-                    Detected {preview.recipe.recipe_spec.fermentables.length} fermentables, {preview.recipe.recipe_spec.hops.length} hops, {preview.recipe.recipe_spec.yeasts.length} yeast(s).
-                  </div>
-                  {preview.warnings?.length > 0 && (
-                    <ul className="text-xs text-amber-300 list-disc pl-4 space-y-1">
-                      {preview.warnings.map((w: string, i: number) => <li key={i}>{w}</li>)}
-                    </ul>
+                <div className="bg-slate-950 border border-amber-500/40 rounded-xl p-4 space-y-3">
+                  {preview.paywall_detected ? (
+                    <div className="p-3 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs space-y-1.5">
+                      <div className="font-semibold">AHA Member-Only Recipe Detected</div>
+                      <p>
+                        {preview.warnings?.[0] ||
+                          'This recipe is restricted to AHA members.'}
+                      </p>
+                      <p className="text-amber-200/90">
+                        You can save your AHA username and password in{' '}
+                        <Link to="/settings" onClick={onClose} className="underline font-semibold hover:text-white">
+                          Settings
+                        </Link>{' '}
+                        to sign in automatically, or paste the copied recipe text/HTML above and click <strong>Parse &amp; Preview Recipe</strong>.
+                      </p>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex-1 min-w-0">
+                          <input
+                            value={preview.recipe.name}
+                            onChange={(e) => setPreview({ ...preview, recipe: { ...preview.recipe, name: e.target.value } })}
+                            className="font-bold text-sm bg-transparent border-b border-slate-700 focus:border-amber-400 outline-none w-full"
+                          />
+                          <div className="text-[11px] text-slate-400 mt-1">
+                            {preview.recipe.author || 'AHA'}
+                            {preview.recipe.style_name ? ` · ${preview.recipe.style_name}` : ''}
+                            {` · ${(preview.recipe.batch_size_ml / 3785.411784).toFixed(2).replace(/\.00$/, '')} gal @ ${preview.recipe.efficiency_pct}% eff (unscaled)`}
+                          </div>
+                        </div>
+                      </div>
+
+                      {preview.duplicate_library_id && (
+                        <div className="p-2 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-200 text-xs">
+                          This AHA recipe URL already exists in your Recipe Library — saving will update/keep a record in Library.
+                        </div>
+                      )}
+
+                      {/* Published vs Calculated Specs */}
+                      <div className="grid grid-cols-5 gap-1.5 text-center font-mono text-[11px] bg-slate-900/90 border border-slate-800 rounded-lg p-2">
+                        {[
+                          { label: 'OG', calc: preview.summary.og.toFixed(3), pub: preview.published_specs?.og?.toFixed(3), diff: preview.published_specs?.og != null && Math.abs(preview.summary.og - preview.published_specs.og) > 0.006 },
+                          { label: 'FG', calc: preview.summary.fg.toFixed(3), pub: preview.published_specs?.fg?.toFixed(3), diff: false },
+                          { label: 'ABV', calc: `${preview.summary.abv_pct.toFixed(1)}%`, pub: preview.published_specs?.abv_pct != null ? `${preview.published_specs.abv_pct.toFixed(1)}%` : undefined, diff: preview.published_specs?.abv_pct != null && Math.abs(preview.summary.abv_pct - preview.published_specs.abv_pct) > 0.6 },
+                          { label: 'IBU', calc: preview.summary.ibu.toFixed(0), pub: preview.published_specs?.ibu?.toFixed(0), diff: preview.published_specs?.ibu != null && Math.abs(preview.summary.ibu - preview.published_specs.ibu) > 8 },
+                          { label: 'SRM', calc: preview.summary.color_srm.toFixed(1), pub: preview.published_specs?.srm?.toFixed(1), diff: preview.published_specs?.srm != null && Math.abs(preview.summary.color_srm - preview.published_specs.srm) > 3 },
+                        ].map((m) => (
+                          <div key={m.label}>
+                            <div className="text-[10px] text-slate-500">{m.label}</div>
+                            <div className={m.diff ? 'text-amber-300 font-semibold' : 'text-slate-100'}>{m.calc}</div>
+                            {m.pub && <div className="text-[9px] text-slate-500">AHA {m.pub}</div>}
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Parsed Spec Inventory Summary */}
+                      <div className="flex flex-wrap gap-1.5 text-[11px] text-slate-300">
+                        <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800">{preview.recipe.recipe_spec.fermentables.length} Fermentables</span>
+                        <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800">{preview.recipe.recipe_spec.hops.length} Hops</span>
+                        <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800">{preview.recipe.recipe_spec.miscs.length} Miscs</span>
+                        <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800">{preview.recipe.recipe_spec.mash_steps.length} Mash Steps</span>
+                        <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800">{preview.recipe.recipe_spec.fermentation_steps.length} Ferm Steps</span>
+                        {preview.recipe.recipe_spec.water_profile && (
+                          <span className="px-2 py-0.5 rounded bg-sky-500/15 border border-sky-500/30 text-sky-200">
+                            Water: Ca {preview.recipe.recipe_spec.water_profile.calcium_ppm ?? '—'} · SO₄ {preview.recipe.recipe_spec.water_profile.sulfate_ppm ?? '—'} · Cl {preview.recipe.recipe_spec.water_profile.chloride_ppm ?? '—'}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Yeast Alternative Selector when AHA lists multiple equivalent strains */}
+                      {yeastChoices.length > 1 && (
+                        <div className="space-y-1.5">
+                          <div className="text-[11px] font-medium text-slate-300">
+                            AHA lists multiple yeast options — pick one for this Library recipe:
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {yeastChoices.map((y, idx) => {
+                              const active = preview.recipe.recipe_spec.yeasts[0]?.name === y.name;
+                              return (
+                                <button
+                                  key={`${y.name}-${idx}`}
+                                  type="button"
+                                  onClick={() => handleSelectYeast(y)}
+                                  className={`px-2.5 py-1 rounded-lg text-xs border transition-colors ${
+                                    active
+                                      ? 'bg-amber-500/20 border-amber-400 text-amber-200 font-medium'
+                                      : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500'
+                                  }`}
+                                >
+                                  {y.name}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {preview.warnings?.length > 0 && (
+                        <ul className="text-xs text-amber-300 list-disc pl-4 space-y-1">
+                          {preview.warnings.map((w: string, i: number) => <li key={i}>{w}</li>)}
+                        </ul>
+                      )}
+
+                      <button onClick={handleCommitPreview} disabled={busy} className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm">
+                        Save to Recipe Library
+                      </button>
+                    </>
                   )}
-                  <button onClick={handleCommitPreview} disabled={busy} className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm">
-                    Save to Recipe Library
-                  </button>
                 </div>
               )}
             </div>

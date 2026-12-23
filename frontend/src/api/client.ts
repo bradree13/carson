@@ -232,6 +232,30 @@ export interface RecipeCalculationResult {
   pre_boil_volume_ml?: number | null;
 }
 
+export type RecipeYeast = RecipeSpec['yeasts'][number];
+export type FermentationStep = RecipeSpec['fermentation_steps'][number];
+
+export interface PublishedRecipeSpecs {
+  og?: number | null;
+  fg?: number | null;
+  abv_pct?: number | null;
+  ibu?: number | null;
+  srm?: number | null;
+  yield_text?: string;
+  efficiency_pct?: number | null;
+}
+
+export interface ImportPreviewItem {
+  recipe: Omit<LibraryRecipe, 'id' | 'imported_at' | 'updated_at'> & { raw_import_payload?: string | null };
+  summary: RecipeCalculationResult;
+  warnings: string[];
+  duplicate_library_id?: string | null;
+  published_specs?: PublishedRecipeSpecs | null;
+  yeast_alternatives?: RecipeYeast[];
+  fermentation_alternatives?: Record<string, FermentationStep[]>;
+  paywall_detected?: boolean;
+}
+
 export interface LibraryRecipe {
   id: string;
   name: string;
@@ -376,6 +400,12 @@ export interface AppSettings {
     user_id: string;
     api_key?: string;
     has_api_key?: boolean;
+  };
+  aha?: {
+    username: string;
+    password?: string;
+    has_password?: boolean;
+    clear_password?: boolean;
   };
   water_equations?: WaterEquationsSettings;
 }
@@ -903,7 +933,7 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   importAhaRecipe: (payload: { url?: string; raw_text?: string }) =>
-    request<any>('/api/v1/library/import/aha', {
+    request<ImportPreviewItem>('/api/v1/library/import/aha', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),

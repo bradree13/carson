@@ -62,6 +62,18 @@ def apply_water_equations_to_equipment(
     return out
 
 
+def load_aha_credentials(conn: sqlite3.Connection) -> tuple[str, str]:
+    """Return (username, password) from app_settings['aha'] (server-side only)."""
+    row = conn.execute("SELECT value_json FROM app_settings WHERE key = 'aha'").fetchone()
+    if not row or not row["value_json"]:
+        return "", ""
+    try:
+        data = json.loads(row["value_json"])
+        return str(data.get("username") or "").strip(), str(data.get("password") or "")
+    except Exception:
+        return "", ""
+
+
 @router.get("/settings", response_model=SettingsPayload)
 def get_settings() -> SettingsPayload:
     with get_db() as conn:
@@ -69,16 +81,23 @@ def get_settings() -> SettingsPayload:
         water_eq, _ = load_water_equations_settings(conn)
     data = {r["key"]: json.loads(r["value_json"]) for r in rows}
 
-    # Never expose raw Brewfather API key back to browser JS
+    # Never expose raw Brewfather API key or AHA password back to browser JS
     bf = dict(data.get("brewfather") or {})
     api_key = bf.get("api_key") or ""
     bf["has_api_key"] = bool(api_key)
     bf["api_key"] = ""
 
+    aha = dict(data.get("aha") or {})
+    aha_pw = aha.get("password") or ""
+    aha["username"] = str(aha.get("username") or "")
+    aha["has_password"] = bool(aha_pw)
+    aha["password"] = ""
+
     return SettingsPayload(
         units=data.get("units") or {"unit_system": "imperial", "hop_unit": "oz", "color_unit": "lovibond", "gravity_unit": "sg"},
         brewery=data.get("brewery") or {"name": "Big Trees Brewing", "default_author": "Big Trees Brewing"},
         brewfather=bf,
+        aha=aha,
         water_equations=water_eq,
     )
 
@@ -110,6 +129,23 @@ def update_settings(payload: SettingsPayload) -> SettingsPayload:
                 ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at
                 """,
                 (json.dumps(new_bf), now),
+            )
+
+        if payload.aha:
+            existing_row = conn.execute("SELECT value_json FROM app_settings WHERE key = 'aha'").fetchone()
+            existing_aha = json.loads(existing_row["value_json"]) if existing_row else {}
+            clear_pw = bool(payload.aha.get("clear_password"))
+            new_pw = "" if clear_pw else (payload.aha.get("password") or existing_aha.get("password", ""))
+            new_aha = {
+                "username": str(payload.aha.get("username", existing_aha.get("username", ""))).strip(),
+                "password": str(new_pw),
+            }
+            conn.execute(
+                """
+                INSERT INTO app_settings (key, value_json, updated_at) VALUES ('aha', ?, ?)
+                ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at
+                """,
+                (json.dumps(new_aha), now),
             )
 
         if payload.water_equations is not None:

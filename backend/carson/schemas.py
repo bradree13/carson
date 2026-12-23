@@ -394,11 +394,25 @@ class LibraryRecipeOut(LibraryRecipeIn):
     updated_at: str
 
 
+class PublishedRecipeSpecs(BaseModel):
+    og: float | None = None
+    fg: float | None = None
+    abv_pct: float | None = None
+    ibu: float | None = None
+    srm: float | None = None
+    yield_text: str = ""
+    efficiency_pct: float | None = None
+
+
 class ImportPreviewItem(BaseModel):
     recipe: LibraryRecipeIn
     summary: RecipeCalculationResult
     warnings: list[str] = Field(default_factory=list)
     duplicate_library_id: str | None = None
+    published_specs: PublishedRecipeSpecs | None = None
+    yeast_alternatives: list[RecipeYeast] = Field(default_factory=list)
+    fermentation_alternatives: dict[str, list[FermentationStep]] = Field(default_factory=dict)
+    paywall_detected: bool = False
 
 
 class AhaImportRequest(BaseModel):
@@ -487,6 +501,7 @@ class SettingsPayload(BaseModel):
     units: dict[str, Any] = Field(default_factory=dict)
     brewery: dict[str, Any] = Field(default_factory=dict)
     brewfather: dict[str, Any] = Field(default_factory=dict)
+    aha: dict[str, Any] = Field(default_factory=dict)
     water_equations: WaterEquationsSettings | None = None
 
 class InventoryFromUrlIn(BaseModel):

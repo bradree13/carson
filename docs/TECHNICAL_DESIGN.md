@@ -1013,7 +1013,7 @@ AHA recipe pages (`homebrewersassociation.org/homebrew-recipe/<slug>/`) use a co
 * **Library-Only Destination:** Imported AHA recipes save exclusively to **`library_recipes`** (never directly into `recipes` / My Recipes). Promoting and converting to vendor-backed inventory remains the explicit `LIB-05` workflow.
 * **Zero Scaling on Import:** Preserve AHA's exact published **Yield** (`batch_size_ml`), **Efficiency** (`efficiency_pct`), and raw ingredient amounts verbatim. Brewhouse scaling happens only later inside My Recipes (`REC-04`).
 * **Deterministic Only (No LLM Calls):** All extraction, unit normalization, schedule parsing, and reconciliation run purely in local Python with zero external AI calls or latency.
-* **No Paywall Bypass:** Only fetch publicly accessible HTML; member-gated recipes return `paywall_detected: true` so the brewer can paste text/HTML from their own logged-in browser session.
+* **Authenticated Member Access (No Paywall Bypass):** Fetch publicly first; only when a recipe returns `#members-only-prompt` and the user has stored their own AHA credentials (`app_settings['aha']`, server-side only, password masked on `GET /api/v1/settings`) does Carson authenticate via AHA's official MemberClicks OAuth flow (`homebrewer.memberclicks.net/oauth/v1/authorize` → `POST /ui-login/v1/authenticate` → `POST /index.php?option=com_user&task=loginByToken` → authenticated recipe fetch). Without credentials, return `paywall_detected: true` with a link to Settings and a paste-text/HTML fallback.
 
 #### Stage 1: URL Allowlist, Fetch & Paywall Detection
 1. **SSRF Allowlist:** Validate `https` scheme and hostname in `{"homebrewersassociation.org", "www.homebrewersassociation.org"}`.

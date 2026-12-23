@@ -41,6 +41,8 @@ export function SettingsPage() {
   const [breweryName, setBreweryName] = useState('Big Trees Brewing');
   const [bfUserId, setBfUserId] = useState('');
   const [bfApiKey, setBfApiKey] = useState('');
+  const [ahaUsername, setAhaUsername] = useState('');
+  const [ahaPassword, setAhaPassword] = useState('');
   const [waterEq, setWaterEq] = useState<WaterEquationsSettings>(DEFAULT_WATER_EQUATIONS);
   const [savedBanner, setSavedBanner] = useState(false);
 
@@ -51,6 +53,7 @@ export function SettingsPage() {
       setColorUnit(data.units.color_unit);
       setBreweryName(data.brewery.name || 'Big Trees Brewing');
       setBfUserId(data.brewfather.user_id || '');
+      setAhaUsername(data.aha?.username || '');
       if (data.water_equations) {
         setWaterEq({ ...DEFAULT_WATER_EQUATIONS, ...data.water_equations });
       }
@@ -65,12 +68,14 @@ export function SettingsPage() {
         units: { unit_system: unitSystem, hop_unit: hopUnit, color_unit: colorUnit, gravity_unit: 'sg' },
         brewery: { name: breweryName, default_author: breweryName },
         brewfather: { user_id: bfUserId, ...(bfApiKey ? { api_key: bfApiKey } : {}) },
+        aha: { username: ahaUsername, ...(ahaPassword ? { password: ahaPassword } : {}) },
         water_equations: waterEq,
       };
       return api.updateSettings(payload);
     },
     onSuccess: () => {
       setBfApiKey('');
+      setAhaPassword('');
       setSavedBanner(true);
       setTimeout(() => setSavedBanner(false), 3000);
       qc.invalidateQueries({ queryKey: ['settings'] });
@@ -372,6 +377,47 @@ export function SettingsPage() {
               API Key {data?.brewfather?.has_api_key ? '(Saved — enter new to replace)' : ''}
             </label>
             <input type="password" value={bfApiKey} onChange={(e) => setBfApiKey(e.target.value)} placeholder="••••••••" className="w-full px-3 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm" />
+          </div>
+        </div>
+        <button
+          onClick={() => saveMut.mutate()}
+          disabled={saveMut.isPending}
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm"
+        >
+          <Save className="w-4 h-4" /> Save Settings
+        </button>
+      </section>
+
+      <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+        <div>
+          <h2 className="font-semibold">AHA Member Credentials (Server-Side Only)</h2>
+          <p className="text-xs text-slate-400 mt-0.5">
+            Stored locally in SQLite and never exposed to the browser. Used automatically only when importing a member-only American Homebrewers Association recipe URL into your Recipe Library.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs text-slate-400 mb-1">AHA Username / Email</label>
+            <input
+              value={ahaUsername}
+              onChange={(e) => setAhaUsername(e.target.value)}
+              autoComplete="off"
+              placeholder="member@example.com"
+              className="w-full px-3 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs text-slate-400 mb-1">
+              AHA Password {data?.aha?.has_password ? '(Saved — enter new to replace)' : ''}
+            </label>
+            <input
+              type="password"
+              value={ahaPassword}
+              onChange={(e) => setAhaPassword(e.target.value)}
+              autoComplete="new-password"
+              placeholder="••••••••"
+              className="w-full px-3 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm"
+            />
           </div>
         </div>
         <button
