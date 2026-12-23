@@ -65,7 +65,7 @@ def _load_persisted_schedule(conn: sqlite3.Connection, today_local: str) -> Brew
         WHERE status IN ('scheduled', 'ready_to_prep')
           AND inventory_deducted_at IS NULL
           AND (scheduled_brew_date IS NULL OR scheduled_brew_date >= ?)
-        ORDER BY schedule_order ASC, scheduled_brew_date ASC, created_at ASC
+        ORDER BY scheduled_brew_date DESC, created_at DESC
         """,
         (today_local,),
     ).fetchall()
@@ -139,7 +139,7 @@ def preview_schedule(payload: BrewScheduleDraftPayload) -> BrewScheduleResponse:
             for b in conn.execute(f"SELECT * FROM batches WHERE id IN ({placeholders})", list(existing_ids)).fetchall():
                 batches_by_id[b["id"]] = b
 
-        sorted_draft = sorted(payload.entries, key=lambda x: (x.schedule_order, x.scheduled_brew_date))
+        sorted_draft = sorted(payload.entries, key=lambda x: x.scheduled_brew_date or '', reverse=True)
 
         current_entries: list[ScheduledBatchEntry] = []
         draft_past_entries: list[ScheduledBatchEntry] = []
@@ -256,7 +256,7 @@ def save_schedule(payload: BrewScheduleDraftPayload) -> BrewScheduleResponse:
         ).fetchall()
         existing_current_by_id = {r["id"]: r for r in existing_current_rows}
 
-        sorted_entries = sorted(payload.entries, key=lambda x: (x.schedule_order, x.scheduled_brew_date))
+        sorted_entries = sorted(payload.entries, key=lambda x: x.scheduled_brew_date or '', reverse=True)
         kept_ids: set[str] = set()
 
         for order_idx, entry in enumerate(sorted_entries):

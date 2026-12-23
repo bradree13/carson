@@ -52,18 +52,8 @@ def list_batches(
             SELECT * FROM batches
             WHERE {' AND '.join(where)}
             ORDER BY
-                CASE status
-                    WHEN 'brewing' THEN 0
-                    WHEN 'prepped' THEN 1
-                    WHEN 'fermenting' THEN 2
-                    WHEN 'serving' THEN 3
-                    WHEN 'ready_to_prep' THEN 4
-                    WHEN 'scheduled' THEN 5
-                    WHEN 'completed' THEN 6
-                    ELSE 7
-                END,
-                schedule_order ASC,
-                COALESCE(scheduled_brew_date, created_at) ASC,
+                COALESCE(SUBSTR(brewed_at, 1, 10), SUBSTR(scheduled_brew_date, 1, 10), SUBSTR(created_at, 1, 10)) DESC,
+                COALESCE(scheduled_brew_date, created_at) DESC,
                 batch_number DESC
             """,
             params,

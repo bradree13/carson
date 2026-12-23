@@ -78,6 +78,11 @@ export function BatchesHubPage() {
       return b.status === 'scheduled' || b.status === 'ready_to_prep';
     }
     return b.status === statusFilter;
+  }).sort((a, b) => {
+    const da = (a.brewed_at?.slice(0, 10) || a.scheduled_brew_date || a.created_at.slice(0, 10));
+    const db = (b.brewed_at?.slice(0, 10) || b.scheduled_brew_date || b.created_at.slice(0, 10));
+    const cmp = db.localeCompare(da);
+    return cmp !== 0 ? cmp : b.batch_number - a.batch_number;
   });
 
   const counts = {
@@ -249,7 +254,11 @@ export function BatchesHubPage() {
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80 text-xs text-slate-300">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono">
-                    {b.scheduled_brew_date && <span>Brew: {b.scheduled_brew_date}</span>}
+                    {b.brewed_at ? (
+                      <span>Brewed: {b.brewed_at.slice(0, 10)}</span>
+                    ) : (
+                      b.scheduled_brew_date && <span>Brew: {b.scheduled_brew_date}</span>
+                    )}
                     {og && <span>OG {og.toFixed(3)}</span>}
                     {abv != null && <span>{abv.toFixed(1)}% ABV</span>}
                     {b.fermenter_code_snapshot && b.status === 'fermenting' && (

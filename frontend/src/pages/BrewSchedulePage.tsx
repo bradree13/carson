@@ -3,16 +3,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
-  ArrowDown,
   ArrowRight,
-  ArrowUp,
   Calendar,
   CalendarClock,
   Check,
   ChevronDown,
   ChevronRight,
   ExternalLink,
-  GripVertical,
   History,
   Plus,
   RotateCcw,
@@ -58,8 +55,12 @@ function defaultNextBrewDate(): string {
   return getLocalDateIso(d);
 }
 
+function sortByDateDesc(entries: LocalDraftEntry[]): LocalDraftEntry[] {
+  return [...entries].sort((a, b) => (b.scheduled_brew_date || '').localeCompare(a.scheduled_brew_date || ''));
+}
+
 function toLocalDraftEntries(entries: ScheduledBatchEntry[]): LocalDraftEntry[] {
-  return entries.map((e, idx) => ({
+  return sortByDateDesc(entries.map((e, idx) => ({
     key: e.id || e.client_temp_id || `saved-${idx}`,
     id: e.id ?? null,
     client_temp_id: e.client_temp_id ?? null,
@@ -74,7 +75,7 @@ function toLocalDraftEntries(entries: ScheduledBatchEntry[]): LocalDraftEntry[] 
     target_abv_pct: e.target_abv_pct,
     target_ibu: e.target_ibu,
     target_color_srm: e.target_color_srm,
-  }));
+  })));
 }
 
 function toDraftPayload(entries: LocalDraftEntry[]): BrewScheduleDraftEntry[] {
@@ -110,7 +111,6 @@ export function BrewSchedulePage() {
   const [previewLoading, setPreviewLoading] = useState(false);
   const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
   const [catFilter, setCatFilter] = useState<'all' | IngredientCategory | 'shortages'>('all');
-  const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [toast, setToast] = useState<{ kind: 'ok' | 'err'; msg: string } | null>(null);
   const [pastDateEdits, setPastDateEdits] = useState<Record<string, string>>({});
   const [showSavePrompt, setShowSavePrompt] = useState(false);
@@ -293,7 +293,7 @@ export function BrewSchedulePage() {
       target_ibu: rec.ibu,
       target_color_srm: rec.color_srm,
     };
-    setDraftEntries((prev) => [...prev, nextEntry]);
+    setDraftEntries((prev) => sortByDateDesc([...prev, nextEntry]));
     setIsDirty(true);
     setToast(null);
   };
@@ -303,37 +303,10 @@ export function BrewSchedulePage() {
     setIsDirty(true);
   };
 
-  const handleDateChange = (idx: number, newDate: string) => {
+  const handleDateChange = (key: string, newDate: string) => {
     setDraftEntries((prev) =>
-      prev.map((item, i) => (i === idx ? { ...item, scheduled_brew_date: newDate } : item)),
+      sortByDateDesc(prev.map((item) => (item.key === key ? { ...item, scheduled_brew_date: newDate } : item))),
     );
-    setIsDirty(true);
-  };
-
-  const handleMove = (idx: number, delta: -1 | 1) => {
-    const target = idx + delta;
-    if (target < 0 || target >= draftEntries.length) return;
-    setDraftEntries((prev) => {
-      const next = [...prev];
-      const [moved] = next.splice(idx, 1);
-      next.splice(target, 0, moved);
-      return next;
-    });
-    setIsDirty(true);
-  };
-
-  const handleDrop = (targetIdx: number) => {
-    if (dragIdx === null || dragIdx === targetIdx) {
-      setDragIdx(null);
-      return;
-    }
-    setDraftEntries((prev) => {
-      const next = [...prev];
-      const [moved] = next.splice(dragIdx, 1);
-      next.splice(targetIdx, 0, moved);
-      return next;
-    });
-    setDragIdx(null);
     setIsDirty(true);
   };
 
@@ -539,7 +512,7 @@ export function BrewSchedulePage() {
                   <CalendarClock className="w-4 h-4 text-amber-400" />
                   Planned Brew Queue ({draftEntries.length})
                 </h2>
-                <span className="text-xs text-slate-400">Drag or use ↑ ↓ to reorder</span>
+                <span className="text-xs text-slate-400">Sorted by date (newest first)</span>
               </div>
 
               {isLoading ? (
@@ -556,26 +529,13 @@ export function BrewSchedulePage() {
                     return (
                       <div
                         key={entry.key}
-                        draggable
-                        onDragStart={() => setDragIdx(idx)}
-                        onDragOver={(e) => e.preventDefault()}
-                        onDrop={() => handleDrop(idx)}
-                        onDragEnd={() => setDragIdx(null)}
                         className={`rounded-xl p-3 border transition-colors ${
-                          dragIdx === idx
-                            ? 'bg-amber-950/30 border-amber-500/60'
-                            : willMovePast
+                          willMovePast
                             ? 'bg-slate-950/80 border-amber-500/40'
                             : 'bg-slate-950/70 border-slate-800 hover:border-slate-700'
                         }`}
                       >
                         <div className="flex items-start gap-2.5">
-                          <div
-                            className="pt-1 text-slate-500 cursor-grab active:cursor-grabbing shrink-0"
-                            title="Drag to reorder"
-                          >
-                            <GripVertical className="w-4 h-4" />
-                          </div>
                           <SrmSwatch srm={entry.target_color_srm} />
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2 flex-wrap">
@@ -609,33 +569,13 @@ export function BrewSchedulePage() {
                                 <input
                                   type="date"
                                   value={entry.scheduled_brew_date}
-                                  onChange={(e) => handleDateChange(idx, e.target.value)}
+                                  onChange={(e) => handleDateChange(entry.key, e.target.value)}
                                   aria-label={`Brew date for ${entry.recipe_name}`}
                                   className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-amber-500/50"
                                 />
                               </div>
 
                               <div className="ml-auto flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => handleMove(idx, -1)}
-                                  disabled={idx === 0}
-                                  aria-label="Move up"
-                                  title="Move up"
-                                  className="w-9 h-9 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-30 border border-slate-800 flex items-center justify-center text-slate-300"
-                                >
-                                  <ArrowUp className="w-4 h-4" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleMove(idx, 1)}
-                                  disabled={idx === draftEntries.length - 1}
-                                  aria-label="Move down"
-                                  title="Move down"
-                                  className="w-9 h-9 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-30 border border-slate-800 flex items-center justify-center text-slate-300"
-                                >
-                                  <ArrowDown className="w-4 h-4" />
-                                </button>
                                 <button
                                   type="button"
                                   onClick={() => handleRemove(idx)}
