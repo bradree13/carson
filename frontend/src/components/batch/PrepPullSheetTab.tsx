@@ -9,7 +9,26 @@ import {
   PackageMinus,
   RotateCcw,
 } from 'lucide-react';
-import { api, type BatchDetail, type BatchIngredient } from '../../api/client';
+import { api, type BatchDetail, type BatchIngredient, type IngredientCategory } from '../../api/client';
+
+const INGREDIENT_TYPE_META: Record<IngredientCategory, { label: string; className: string }> = {
+  fermentable: {
+    label: 'Fermentable',
+    className: 'bg-amber-500/15 text-amber-300 border-amber-500/35',
+  },
+  hop: {
+    label: 'Hop',
+    className: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35',
+  },
+  yeast: {
+    label: 'Yeast',
+    className: 'bg-purple-500/15 text-purple-300 border-purple-500/35',
+  },
+  misc: {
+    label: 'Misc',
+    className: 'bg-sky-500/15 text-sky-300 border-sky-500/35',
+  },
+};
 import {
   formatLovibond,
   formatQuantity,
@@ -265,6 +284,14 @@ export function PrepPullSheetTab({ batch, prefs, onGoToBrewDay, onNotify }: Prop
                               }`}
                             >
                               {ing.recipe_ingredient_name}
+                            </span>
+                            <span
+                              className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border ${
+                                INGREDIENT_TYPE_META[ing.category]?.className ??
+                                'bg-slate-800 text-slate-300 border-slate-700'
+                              }`}
+                            >
+                              {INGREDIENT_TYPE_META[ing.category]?.label ?? ing.category}
                             </span>
                             {ing.category === 'fermentable' && ing.color_lovibond != null && (
                               <span className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30">
