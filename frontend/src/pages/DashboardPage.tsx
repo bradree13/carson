@@ -107,7 +107,9 @@ export function DashboardPage() {
                     {v.status}
                   </span>
                 </div>
-                <div className="text-xs text-slate-400 mt-1 truncate">{v.name || 'Empty'}</div>
+                <div className="text-xs text-slate-300 mt-1 truncate">
+                  {v.name ? v.name : <span className="text-slate-500 italic">Empty</span>}
+                </div>
               </div>
             ))}
           </div>
@@ -115,7 +117,7 @@ export function DashboardPage() {
 
         <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
           <div className="flex items-center justify-between mb-3">
-            <h2 className="font-semibold text-slate-100">Keg Fleet & Taps</h2>
+            <h2 className="font-semibold text-slate-100">Kegs</h2>
             <Link to="/equipment" className="text-xs text-amber-400 hover:underline">Manage</Link>
           </div>
           <div className="grid grid-cols-2 gap-2.5">
@@ -129,8 +131,8 @@ export function DashboardPage() {
                     {v.status}
                   </span>
                 </div>
-                <div className="text-xs text-slate-400 mt-1 truncate">
-                  {v.tap_slot ? (v.name ? `${v.tap_slot} · ${v.name}` : v.tap_slot) : (v.name || 'Empty')}
+                <div className="text-xs text-slate-300 mt-1 truncate">
+                  {v.name ? v.name : <span className="text-slate-500 italic">Empty</span>}
                 </div>
               </div>
             ))}
