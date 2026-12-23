@@ -1,13 +1,12 @@
 import { Link } from 'react-router-dom';
-import { CalendarClock, CheckCircle2, Flame, PackageCheck, ShoppingCart, Thermometer } from 'lucide-react';
+import { CalendarClock, CheckCircle2, Flame, PackageCheck, Thermometer } from 'lucide-react';
 
 const STAGES = [
-  { icon: CalendarClock, title: '1. Brew Schedule', desc: 'Calendar & queue of planned brews with vessel availability.' },
-  { icon: ShoppingCart, title: '2. Convert & Vendor Orders', desc: 'Map recipes to stock, substitute hops/malts, and build MoreBeer / Williams / Great Fermentations order lists.' },
-  { icon: PackageCheck, title: '3. Prep / Pull Sheet', desc: 'Location-grouped mobile weigh-and-pull checklist with atomic inventory deduction.' },
-  { icon: Flame, title: '4. Live Brew Day Guide', desc: 'Strike/sparge water, mash & mash-out temps, hop timers, and Screen Wake Lock.' },
-  { icon: Thermometer, title: '5. Fermentation Tracker', desc: 'Assign Fermenter ID, start date, temperature schedule, and gravity readings.' },
-  { icon: CheckCircle2, title: '6. Serving & Kegging', desc: 'Assign Keg ID, kegged date, final ABV, and mark kicked to release kegs.' },
+  { icon: CalendarClock, title: '1. Brew Schedule', desc: 'Plan multiple batches with live inventory impact, red shortages, Past Brews, and supplier order lists.' },
+  { icon: PackageCheck, title: '2. Prep / Pull Sheet', desc: 'Location-grouped mobile weigh-and-pull checklist with atomic inventory deduction.' },
+  { icon: Flame, title: '3. Live Brew Day Guide', desc: 'Strike/sparge water, mash & mash-out temps, hop timers, and Screen Wake Lock.' },
+  { icon: Thermometer, title: '4. Fermentation Tracker', desc: 'Assign Fermenter ID, start date, temperature schedule, and gravity readings.' },
+  { icon: CheckCircle2, title: '5. Serving & Kegging', desc: 'Assign Keg ID, kegged date, final ABV, and mark kicked to release kegs.' },
 ];
 
 export function BatchesPlaceholderPage() {

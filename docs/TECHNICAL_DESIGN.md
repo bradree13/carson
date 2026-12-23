@@ -2,9 +2,9 @@
 
 **Project:** Carson (Big Trees Brewing Management System)  
 **Repository:** `skullcreak/carson`  
-**Version:** 1.4  
-**Date:** December 21, 2026  
-**Status:** Phase 1 Implemented & Live (`https://carson.treehouse.gotabot.ai/`, port `8085`)  
+**Version:** 1.5  
+**Date:** December 22, 2026  
+**Status:** Phase 1 Implemented & Live (`https://carson.treehouse.gotabot.ai/`, port `8085`); Phase 2 Multi-Batch Brew Schedule & Supplier Order List Architecture Updated  
 **Related Document:** [PRD.md](./PRD.md)
 
 ---
@@ -33,7 +33,7 @@
 ```mermaid
 flowchart TB
     subgraph Clients["Clients (LAN / Tailscale)"]
-        Laptop["Laptop / Desktop Browser\n(Sidebar Nav, Tables, Schedule Calendar)"]
+        Laptop["Laptop / Desktop Browser\n(Sidebar Nav, Tables, Brew Schedule Planner)"]
         Mobile["Mobile Phone / Tablet PWA\n(Bottom Tabs, Prep Pull Sheet, Brew Day Timers)"]
     end
 
@@ -369,9 +369,8 @@ CREATE TABLE batches (
 
     -- Lifecycle Stage
     status                  TEXT NOT NULL DEFAULT 'scheduled' CHECK (status IN (
-                                'scheduled',     -- On brew calendar
-                                'converting',    -- Reconciling inventory / ordering shortages
-                                'ready_to_prep', -- All ingredients available in stock
+                                'scheduled',     -- On Brew Schedule
+                                'ready_to_prep', -- Ready for Prep / Pull Sheet
                                 'prepped',       -- Ingredients weighed, pulled & deducted from inventory
                                 'brewing',       -- Active brew day
                                 'fermenting',    -- In fermenter (fermenter_vessel_id occupied)
@@ -380,8 +379,9 @@ CREATE TABLE batches (
                                 'cancelled'
                             )),
 
-    -- Schedule & Milestone Dates (ISO-8601)
-    scheduled_brew_date     TEXT,                      -- 'YYYY-MM-DD'
+    -- Schedule Ordering & Milestone Dates (ISO-8601; internal Carson date only, no external calendar sync)
+    scheduled_brew_date     TEXT,                      -- Local 'YYYY-MM-DD'; < today_local partitions into Past Brews
+    schedule_order          INTEGER NOT NULL DEFAULT 0,-- Explicit 0-based order in Current Brew Schedule (drag / up-down)
     prepped_at              TEXT,
     inventory_deducted_at   TEXT,                      -- Non-null once Prep deduction commits
     brewed_at               TEXT,
@@ -427,6 +427,7 @@ CREATE TABLE batches (
 
 CREATE INDEX idx_batches_status ON batches(status);
 CREATE INDEX idx_batches_schedule ON batches(scheduled_brew_date);
+CREATE INDEX idx_batches_schedule_order ON batches(status, schedule_order, scheduled_brew_date);
 
 CREATE TABLE batch_ingredients (
     id                      TEXT PRIMARY KEY,
@@ -465,6 +466,7 @@ CREATE INDEX idx_batch_ing_batch ON batch_ingredients(batch_id);
 CREATE TABLE order_items (
     id                      TEXT PRIMARY KEY,
     batch_id                TEXT REFERENCES batches(id) ON DELETE SET NULL,
+    source_batch_ids_json   TEXT NOT NULL DEFAULT '[]',-- JSON array of scheduled batch IDs contributing to an aggregated order line
     batch_ingredient_id     TEXT REFERENCES batch_ingredients(id) ON DELETE SET NULL,
     inventory_item_id       TEXT REFERENCES inventory_items(id) ON DELETE SET NULL,
     ingredient_name         TEXT NOT NULL,
@@ -504,6 +506,11 @@ CREATE TABLE app_settings (
 );
 ```
 
+> **Idempotent Schema Migration (`backend/carson/db.py`):** Existing Phase 1 SQLite databases are upgraded cleanly at startup via column-existence checks:
+> * `ALTER TABLE batches ADD COLUMN schedule_order INTEGER NOT NULL DEFAULT 0;`
+> * `ALTER TABLE order_items ADD COLUMN source_batch_ids_json TEXT NOT NULL DEFAULT '[]';`
+> * `CREATE INDEX IF NOT EXISTS idx_batches_schedule_order ON batches(status, schedule_order, scheduled_brew_date);`
+
 ### 4.3 Domain Data Types (Python Pydantic v2 & TypeScript Mirror)
 
 Using Pydantic v2 on the backend allows auto-generating an OpenAPI 3.1 schema, from which TypeScript interfaces are generated (`openapi-typescript`) so backend and frontend types can **never drift**.
@@ -517,7 +524,6 @@ export type UnitSystem = 'imperial' | 'metric' | 'hybrid';
 
 export type BatchStatus =
   | 'scheduled'
-  | 'converting'
   | 'ready_to_prep'
   | 'prepped'
   | 'brewing'
@@ -549,7 +555,7 @@ export interface InventoryItem {
   manufacturerBrand?: string;     // 'Briess', 'Artisan Hops', 'Fermentis'
   category: IngredientCategory;
   quantity: number;               // Canonical unit
-  reservedQuantity: number;       // Computed from scheduled/converting/ready_to_prep batches
+  reservedQuantity: number;       // Computed from scheduled/ready_to_prep batches
   availableQuantity: number;      // quantity - reservedQuantity
   unitKind: UnitKind;
   preferredDisplayUnit?: string;
@@ -748,6 +754,90 @@ export interface BrewDayPlan {
     durationDays: number;
   }>;
 }
+
+// --- Multi-Batch Brew Schedule & Supplier Order List Types (v1.5) ---
+
+export interface ScheduledBatchEntry {
+  id?: string | null;             // Null/omitted for newly staged unsaved entries in client draft
+  clientTempId?: string;          // Stable frontend key for drag-and-drop before first save
+  batchNumber?: number | null;
+  recipeId: string;
+  recipeName: string;
+  styleName?: string;
+  equipmentProfileId?: string | null;
+  scheduledBrewDate: string;      // Internal Carson local date 'YYYY-MM-DD' (no external calendar sync)
+  scheduleOrder: number;          // 0-based explicit user-controlled sequence
+  status: BatchStatus;
+  isPast: boolean;                // True when scheduledBrewDate < todayLocalDate
+}
+
+export interface ScheduleIngredientContribution {
+  entryKey: string;               // batch.id or clientTempId
+  recipeId: string;
+  recipeName: string;
+  scheduledBrewDate: string;
+  scheduleOrder: number;
+  requiredQuantity: number;       // Canonical unit (g, mL, or count)
+  runningBalanceAfter: number;    // On-hand minus cumulative demand through this batch in scheduleOrder
+  causesShortage: boolean;        // True if runningBalanceAfter < 0
+}
+
+export interface ScheduleIngredientImpact {
+  key: string;                    // 'inv:{inventoryItemId}:{unitKind}' or 'unmatched:{category}:{norm}:{unitKind}'
+  inventoryItemId?: string | null;
+  ingredientName: string;
+  category: IngredientCategory;
+  unitKind: UnitKind;
+  totalRequired: number;          // Sum across all entries in Current Brew Schedule
+  onHandQuantity: number;         // Current inventory_items.quantity (0 if unmatched)
+  netRemaining: number;           // onHandQuantity - totalRequired (negative => shortage)
+  shortageQuantity: number;       // max(0, totalRequired - onHandQuantity)
+  hasShortage: boolean;           // Drives prominent RED highlight in UI
+  vendorId?: string | null;
+  supplierName: string;           // e.g. 'MoreBeer', 'Williams Brewing', or 'Unassigned Vendor'
+  supplierUrl: string;            // Canonical product URL opened on ingredient click
+  fallbackSearchUrl?: string;     // Preferred-vendor search deep-link if supplierUrl is empty
+  contributions: ScheduleIngredientContribution[];
+}
+
+export interface BrewScheduleResponse {
+  todayLocalDate: string;         // 'YYYY-MM-DD' cutoff used for Current vs. Past partitioning
+  currentSchedule: ScheduledBatchEntry[];
+  pastBrews: ScheduledBatchEntry[];
+  ingredientImpacts: ScheduleIngredientImpact[];
+  shortageCount: number;
+}
+
+export interface BrewScheduleDraftPayload {
+  localDate: string;              // Client local 'YYYY-MM-DD'
+  entries: Array<{
+    id?: string | null;
+    clientTempId?: string;
+    recipeId: string;
+    scheduledBrewDate: string;
+    scheduleOrder: number;
+    equipmentProfileId?: string | null;
+  }>;
+}
+
+export interface SupplierOrderGroup {
+  vendorId?: string | null;
+  supplierName: string;
+  vendorPriority: number;
+  items: Array<{
+    id: string;
+    ingredientName: string;
+    category: IngredientCategory;
+    quantityNeeded: number;
+    quantityToOrder: number;
+    unitKind: UnitKind;
+    supplierName: string;
+    supplierUrl: string;          // Direct clickable link to supplier product page
+    fallbackSearchUrl?: string;
+    sourceBatchIds: string[];
+    status: 'needed' | 'ordered' | 'received' | 'cancelled';
+  }>;
+}
 ```
 
 ---
@@ -800,35 +890,66 @@ All calculations live in a pure, side-effect-free module (`backend/carson/engine
 
 ## 6. Key Workflow Algorithms
 
-### 6.1 Recipe-to-Brewing-Recipe Conversion & Allocation
-When `POST /api/v1/batches` creates a batch from a Recipe:
-1. **Snapshot:** Clone `recipe.recipe_spec_json` scaled to the selected `equipment_profile_id`.
-2. **Available Stock Calculation:** For every inventory item, compute:
-   $$\text{available} = \text{quantity} - \sum_{\text{other active unpulled batches}} \text{allocated\_qty}$$
-3. **3-Tier Ingredient Matching:**
-   * **Tier 1 (Exact / Alias):** Match `normalized_name` against `inventory_items.normalized_name` or `ingredient_aliases.alias_normalized` within the same category.
-   * **Tier 2 (Attribute & Cultivar-Assisted Suggestions):** If unmatched, return top 3 in-stock candidates ranked by:
-     * **Malts:** Same `fermentable_type` + Lovibond proximity (within $\pm 5^{\circ}\text{L}$).
-     * **Hops:** Direct match against scraped `similar_varieties_json` first (e.g., *Hallertau Mittelfruh* ↔ *Liberty*, *German Tradition*, *Ultra*), then AA% and aroma token overlap.
-     * **Yeast:** Same form/style family + overlapping attenuation and fermentation temperature range.
-   * **Tier 3 (Shortage / Unmatched):** Compute `shortage_quantity = max(0, required - available)` and flag the line item for the **Order List** (with pre-populated 1-click search links across MoreBeer, Williams Brewing, and Great Fermentations if no product URL is saved yet).
-4. **Live Substitution, AA% Recalculation & Yeast Tolerance Guardrails:**
-   * When the brewer clicks **"Substitute"** on a batch ingredient (and optionally checks *"Remember this substitution for future batches"* to save an `ingredient_alias`):
-     * For **hops**: Offer one-click **"Auto-adjust weight for target IBU"** ($m_{\text{new}} = m_{\text{orig}} \times \frac{\text{AA}_{\text{orig}}}{\text{AA}_{\text{stock}}}$).
-     * For **fermentables**: Update Lovibond `°L` and potential SG from the chosen stock item and immediately recalculate batch `OG`, `SRM`, and `BrewDayPlan`.
-     * For **yeast**: Recalculate predicted `FG` and `ABV` using the stock yeast's `attenuation_pct`, and raise a non-blocking amber warning if `target_abv_pct > alcohol_tolerance_max_abv` (e.g., pitching an 11% ABV tolerance yeast into a 12% Imperial Stout).
+### 6.1 Multi-Batch Brew Schedule, Live Inventory Impact, Save/Cancel & Past Brews
 
-### 6.2 Vendor-Grouped Order List & Receiving
-* `POST /api/v1/batches/{id}/generate-orders` (or multi-batch `POST /api/v1/orders/generate` across all scheduled batches) aggregates shortages by `(inventory_item_id or normalized_name)`.
-* Groups output by `supplier_name`, preserving direct clickable `supplier_url`.
+#### 6.1.1 Current Brew Schedule vs. Past Brews Partitioning (Local-Date Cutoff)
+* Brew dates (`scheduled_brew_date`) are stored strictly as local ISO date strings (`YYYY-MM-DD`) purely for internal planning inside Carson—**zero calendar reminders, background notifications, ICS feeds, or external calendar integrations** are generated.
+* Partitioning between **Current Brew Schedule** and **Past Brews** is deterministic at query time (no brittle midnight cron job required), using `today_local` (supplied by the browser as `local_date=YYYY-MM-DD` or defaulting to server local `date.today().isoformat()`):
+  * Eligible planning statuses: `status IN ('scheduled', 'ready_to_prep')`.
+  * **Current Brew Schedule:** `scheduled_brew_date >= today_local` (or null), ordered by `schedule_order ASC, scheduled_brew_date ASC, created_at ASC`.
+  * **Past Brews List:** `scheduled_brew_date < today_local`, ordered by `scheduled_brew_date DESC, schedule_order ASC`.
+* **Automatic Exclusion:** Once a beer's `scheduled_brew_date` falls prior to `today_local`, it automatically moves to **Past Brews** and is **excluded** from the Current Brew Schedule's aggregated ingredient totals, inventory shortage impact, and newly generated supplier order lists.
+* **Past Brews Actions:**
+  * **Delete (`DELETE /api/v1/schedule/past/{batch_id}`):** Guarded to pre-brew statuses; permanently deletes the batch row (cascading `batch_ingredients` and pruning stale un-ordered `order_items`).
+  * **Change Brew Date (`PATCH /api/v1/schedule/past/{batch_id}`):** Updates `scheduled_brew_date`. If `new_date >= today_local`, assigns `schedule_order = COALESCE(MAX(schedule_order), -1) + 1` among current scheduled batches so the beer **immediately moves from Past Brews back into Current Brew Schedule** and enters the aggregated ingredient and inventory impact calculation.
+
+#### 6.1.2 Live Aggregated Ingredient Rollup & Red-Shortage Inventory Impact
+A pure server-side computation (`compute_schedule_ingredient_impacts`) backs both `GET /api/v1/schedule` (persisted state) and `POST /api/v1/schedule/preview` (live draft edits before saving):
+1. Iterate over entries in the **Current Brew Schedule** in `schedule_order ASC` sequence.
+2. For each entry, load `RecipeSpec` from the batch's `brewing_spec_json` (if persisted) or `recipes.recipe_spec_json` (if newly staged in the draft).
+3. Resolve every ingredient (`fermentables`, `hops`, `yeasts`, `miscs`) to an `inventory_item_id` using the same deterministic lookup used in `recipes.py`:
+   * Explicit `inventory_item_id` → exact `(category, normalize_ingredient_name(name))` → `ingredient_aliases`.
+4. Group and sum required quantities in canonical units (`mass_g`, `volume_ml`, `count`) keyed by:
+   * `inv:{inventory_item_id}:{unit_kind}` when matched to an inventory item, or
+   * `unmatched:{category}:{normalized_name}:{unit_kind}` when not yet in inventory.
+5. Maintain running order-aware consumption across entries (`running_balance_after = on_hand - cumulative_required`) so reordering beers immediately reveals which batch in the sequence triggers a stockout.
+6. Compute per-ingredient impact metrics:
+   * `net_remaining = on_hand_quantity - total_required`
+   * `shortage_quantity = max(0.0, total_required - on_hand_quantity)`
+   * `has_shortage = shortage_quantity > 1e-6`
+   * Any ingredient with `has_shortage == true` renders in **red** in the UI (red shortage badge, red negative remaining delta, subtle red row tint/border).
+7. Attach supplier routing metadata (`vendor_id`, `supplier_name`, `supplier_url`) from the linked `inventory_items` row; if unmatched or missing a URL, attach a prebuilt `fallback_search_url` targeting the #1 Approved Vendor.
+
+#### 6.1.3 Explicit Save / Cancel Draft Editing (`POST /api/v1/schedule/preview` + `PUT /api/v1/schedule`)
+* **Draft Isolation:** On the client, `BrewSchedulePage` keeps `savedSchedule` (last fetched server snapshot) separate from `draftEntries` (local editable array) and tracks `isDirty`.
+* Adding a recipe from **My Recipes** + date, changing a date, removing a recipe, or reordering via drag-and-drop / `↑` `↓` buttons mutates only `draftEntries` and fires a debounced (`150ms`) `POST /api/v1/schedule/preview` to recompute live aggregated ingredient totals and red inventory shortages without writing to SQLite.
+* **Cancel:** Immediately resets `draftEntries` to `savedSchedule`, clears `isDirty`, and restores the persisted ingredient impact table (zero DB mutations). Navigating away while `isDirty` triggers an unsaved-changes confirmation guard.
+* **Save Schedule (`PUT /api/v1/schedule`):** Executes atomically inside a single SQLite `IMMEDIATE` transaction:
+  1. Diff submitted `entries` against currently persisted Current Brew Schedule rows (`status IN ('scheduled', 'ready_to_prep') AND scheduled_brew_date >= local_date`):
+     * **Deleted entries:** Delete removed scheduled batch IDs (returning `409 Conflict` if a batch has already progressed to `prepped` or later).
+     * **Updated entries:** Update `scheduled_brew_date` and `schedule_order` (normalized to `0..N-1`); if a date was changed to `< local_date`, it cleanly transitions to `pastBrews` in the returned response.
+     * **Added entries:** Allocate next sequential `batch_number`, snapshot `recipes.recipe_spec_json` + calculated `brew_day_plan_json` using the default or chosen `equipment_profile_id`, insert into `batches` (`status = 'scheduled'`) and `batch_ingredients`.
+  2. Commit transaction and return the refreshed `BrewScheduleResponse`.
+
+#### 6.1.4 Generating Supplier-Grouped Order Lists (`POST /api/v1/schedule/generate-orders`)
+* **Saved-State Guard:** If the Brew Schedule has unsaved edits (`isDirty === true`), the UI prompts the brewer to **Save Schedule** (or offers one-click **Save & Generate Order List**) before generating orders so supplier lists never diverge from the committed schedule.
+* Server computes `ingredientImpacts` over the saved Current Brew Schedule (`scheduled_brew_date >= local_date`) and selects every row with `has_shortage == true`.
+* Inside a single SQLite transaction:
+  1. Replaces stale `'needed'` rows generated from prior schedule runs while **preserving** any rows already marked `'ordered'` or `'received'` (subtracting already-ordered quantities if applicable so items aren't double-ordered).
+  2. Inserts/updates aggregated `order_items` rows storing `quantity_needed = shortage_quantity`, `quantity_to_order = shortage_quantity`, `source_batch_ids_json`, `vendor_id`, `supplier_name`, and canonical `supplier_url`.
+* Returns `SupplierOrderGroup[]` sorted by Approved Vendor `priority ASC` (`MoreBeer` → `Williams Brewing` → `Great Fermentations` → custom vendors → `Unassigned Vendor`). Clicking any ingredient opens its `supplier_url` (or `fallback_search_url`) directly in a new tab (`target="_blank" rel="noopener noreferrer"`).
+
+### 6.2 Supplier-Grouped Order List & Receiving (from Stage 1 Brew Schedule)
+* `POST /api/v1/schedule/generate-orders` aggregates net shortages across the saved Current Brew Schedule by `(inventory_item_id or normalized_name)` and persists `source_batch_ids_json`.
+* `GET /api/v1/orders` returns `SupplierOrderGroup[]` ordered by Approved Vendor priority, preserving direct clickable `supplier_url` per ingredient so clicking an ingredient navigates straight to the supplier's product page.
 * `POST /api/v1/orders/{id}/receive`:
   * Runs inside a single SQLite transaction:
     1. Marks `order_items.status = 'received'`, `received_at = now`.
     2. Increments `inventory_items.quantity += quantity_received` (or creates the new `inventory_items` row with the vendor & URL if it was previously unmatched).
     3. Appends an `order_received` row to `inventory_transactions`.
-    4. Re-runs allocation status on affected scheduled batches (automatically promoting `converting` → `ready_to_prep` when zero shortages remain).
+    4. Re-evaluates schedule inventory impact and batch readiness (`scheduled` → `ready_to_prep` when zero shortages remain).
 
-### 6.3 Atomic Prep / Pull Sheet Inventory Deduction
+### 6.3 Stage 2 — Atomic Prep / Pull Sheet Inventory Deduction
 * The Prep UI sorts `batch_ingredients` by `storage_locations.sort_order`, then `location_snapshot`, then `category`.
 * As the brewer weighs each ingredient on mobile, `PATCH /api/v1/batches/{id}/ingredients/{ing_id}/pull` persists `pulled = 1` and `actual_pulled_quantity`.
 * Clicking **"Commit Pulled Ingredients & Deduct Inventory"** calls `POST /api/v1/batches/{id}/commit-prep`:
@@ -840,7 +961,7 @@ When `POST /api/v1/batches` creates a batch from a Recipe:
     3. Set `batch.status = 'prepped'`, `batch.inventory_deducted_at = now`.
 * `POST /api/v1/batches/{id}/undo-prep` reverses every `batch_pull` transaction for that batch with matching `batch_pull_reversal` ledger entries and clears `inventory_deducted_at`.
 
-### 6.4 Vessel State Machine (Fermenters & Kegs)
+### 6.4 Stages 4 & 5 — Vessel State Machine (Fermenters & Kegs)
 * **Start Fermentation (`POST /api/v1/batches/{id}/start-fermentation`):**
   * Validates chosen `fermenter_vessel_id` has `vessel_type = 'fermenter'` and `status = 'available'`.
   * Atomically sets vessel `status = 'in_use'`, sets batch `status = 'fermenting'`, records `fermenter_vessel_id`, `fermenter_code_snapshot`, and `fermentation_started_at`.
@@ -950,11 +1071,16 @@ When the user pastes any supplier product link into the Inventory or Order form:
 | | `GET /api/v1/inventory/{id}/transactions` | View audit trail for an item |
 | | `POST /api/v1/inventory/fetch-supplier-url` | Scrape Approved Vendor URL to auto-fill ingredient specs, variants & pricing |
 | | `POST /api/v1/inventory/import/brewfather` | Import inventory items from Brewfather API/JSON |
-| **Batches** | `GET /api/v1/batches` | List batches (filter by status, date range for Calendar view) |
-| | `POST /api/v1/batches` | Schedule new batch from Recipe + Equipment Profile (auto-reconciles inventory) |
+| **Brew Schedule** | `GET /api/v1/schedule` | Fetch Current Brew Schedule (`>= local_date`, ordered by `schedule_order`), Past Brews (`< local_date`), and live aggregated `ingredient_impacts` with red-shortage flags |
+| | `POST /api/v1/schedule/preview` | Stateless draft calculation: evaluate unsaved schedule additions, removals, date edits, and reordering to return live aggregated ingredient totals & inventory impact |
+| | `PUT /api/v1/schedule` | Atomically Save all drafted Brew Schedule edits (add, remove, date change, reorder) in one SQLite transaction |
+| | `POST /api/v1/schedule/generate-orders` | Generate/refresh Supplier-Grouped `order_items` from net shortages across the saved Current Brew Schedule |
+| | `PATCH /api/v1/schedule/past/{batch_id}` | Update `scheduled_brew_date` on a Past Brew (moves back to Current Brew Schedule when `new_date >= local_date`) |
+| | `DELETE /api/v1/schedule/past/{batch_id}` | Permanently delete a Past Brew item |
+| **Batches** | `GET /api/v1/batches` | List batches (filter by status or date range) |
+| | `POST /api/v1/batches` | Create/snapshot a single batch from Recipe + Equipment Profile |
 | | `GET /api/v1/batches/{id}` | Full batch state, Brewing Recipe, allocations, BrewDayPlan, readings |
 | | `PATCH /api/v1/batches/{id}` | Update schedule date, brew-day actuals, notes |
-| | `POST /api/v1/batches/{id}/ingredients/{ing_id}/substitute` | Swap ingredient with in-stock item + optional AA% auto-scale & alias save |
 | | `PATCH /api/v1/batches/{id}/ingredients/{ing_id}/pull` | Mark ingredient weighed/pulled on Prep sheet |
 | | `POST /api/v1/batches/{id}/commit-prep` | Atomically deduct pulled ingredients from inventory |
 | | `POST /api/v1/batches/{id}/undo-prep` | Reverse batch pull ledger entries |
@@ -962,8 +1088,7 @@ When the user pastes any supplier product link into the Inventory or Order form:
 | | `POST /api/v1/batches/{id}/readings` | Log gravity/temp reading (manual or telemetry webhook) |
 | | `POST /api/v1/batches/{id}/keg` | Assign Keg ID, kegged date, FG & release fermenter |
 | | `POST /api/v1/batches/{id}/kick` | Record kicked date, release keg & complete batch |
-| **Orders** | `GET /api/v1/orders` | Vendor-grouped order list across batches |
-| | `POST /api/v1/orders/generate` | Generate order items from shortage(s) of selected batch(es) |
+| **Orders** | `GET /api/v1/orders` | Supplier-grouped order list (`SupplierOrderGroup[]`) with clickable `supplier_url` per ingredient |
 | | `POST /api/v1/orders/{id}/receive` | Mark received & atomically add stock into Inventory |
 | **Equipment** | `CRUD /api/v1/equipment-profiles` | Manage brewhouse profiles (BrewZilla 65L 10 gal default seeded) |
 | | `CRUD /api/v1/vessels` | Manage Fermenters (`FV-*`) & Kegs (`KEG-*`) |
@@ -979,7 +1104,7 @@ When the user pastes any supplier product link into the Inventory or Order form:
 * **Mobile-First Breakpoints (Tailwind CSS):**
   * `< 768px` (Phone): Single-column card stack, fixed bottom 5-tab navigation bar (`64px` + `env(safe-area-inset-bottom)`), sticky top header with compact stepper pills inside Batch Workspace.
   * `768px – 1023px` (Tablet — ideal for brewhouse Android tablets): Compact left icon rail (`64px`) + 2-column Brew Day / Prep layout.
-  * `≥ 1024px` (Laptop/Desktop): Full left sidebar (`240px`), high-density sortable tables for Inventory/Library/Recipes, month-grid Calendar for Brew Schedule, and side-by-side Recipe + Spec Panel during editing.
+  * `≥ 1024px` (Laptop/Desktop): Full left sidebar (`240px`), high-density sortable tables for Inventory/Library/Recipes, 2-panel **Multi-Batch Brew Schedule & Live Inventory Impact** workspace (ordered brew queue on left, aggregated ingredient table with red shortage highlighting on right, Save/Cancel toolbar, Past Brews tab, and Supplier Order List), and side-by-side Recipe + Spec Panel during editing.
 
 ### 9.2 Brew Day Client Resilience (Mobile Phone)
 * **Timestamp-Anchored Timers:** Active Mash, Mash-Out, Boil, and Hopstand timers store `{ startedAtMs, durationMs, pausedRemainingMs }` in `localStorage`. If the user switches apps on their phone or locks the screen briefly, timers recalculate accurately from wall-clock time on resume.
@@ -1010,7 +1135,9 @@ frontend/
         ├── RecipeEditorPage.tsx   # Column-titled Recipe Editor (/recipes/new & /recipes/:id/edit)
         ├── InventoryPage.tsx      # Category Tabs, Vendor Search/URL Add, EditStockModal (editable Name, locked °L & URL)
         ├── InventoryDetailPage.tsx # Ingredient Detail, Stock/Name/Location Edit, QR Label Print, Ledger
-        ├── BatchesPlaceholderPage.tsx # Phase 2 Batches workspace preview
+        ├── BatchesPlaceholderPage.tsx # Phase 2 Batches workspace preview (to be replaced by BrewSchedulePage, OrderListPage, BatchWorkspacePage)
+        ├── BrewSchedulePage.tsx       # [Phase 2] Multi-batch schedule builder (Save/Cancel draft, reorder, live red-shortage impact, Past Brews)
+        ├── OrderListPage.tsx          # [Phase 2] Supplier-grouped order list w/ clickable ingredient -> supplier page & Receive to Stock
         ├── EquipmentPage.tsx      # BrewZilla 65L Profile, Fermenters, Kegs, Dynamic Approved Vendors
         └── SettingsPage.tsx       # Units, Water Calculation Equations (7 live formulas + editable defaults), Brewfather Sync, SQLite Backup
 ```
@@ -1042,7 +1169,7 @@ carson/
 │   │   ├── mcp_server.py          # Carson MCP server ('carson', read-only default, --allow-writes gate)
 │   │   ├── engine/                # brewing.py (math + water/mash), converter.py (Antigravity + fallback), units.py
 │   │   ├── importers/             # brewfather.py, aha.py, suppliers.py, vendor_search.py, malt_lookup.py
-│   │   └── routers/               # dashboard.py, equipment.py, inventory.py, library.py, recipes.py, settings.py
+│   │   └── routers/               # dashboard.py, equipment.py, inventory.py, library.py, recipes.py, settings.py (+ Phase 2: schedule.py, batches.py, orders.py)
 │   └── tests/                     # 27-test pytest unit & integration suite
 └── frontend/                      # React + TypeScript + Vite + Tailwind PWA
 ```

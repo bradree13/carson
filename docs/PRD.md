@@ -2,9 +2,9 @@
 
 **Project:** Carson (Big Trees Brewing Management System)  
 **Repository:** `skullcreak/carson`  
-**Version:** 1.4  
-**Date:** December 21, 2026  
-**Status:** Active — Phase 1 Implemented & Live (`https://carson.treehouse.gotabot.ai/`)
+**Version:** 1.5  
+**Date:** December 22, 2026  
+**Status:** Active — Phase 1 Implemented & Live (`https://carson.treehouse.gotabot.ai/`); Phase 2 Brew Schedule & Supplier Order List Specification Updated
 
 ---
 
@@ -97,34 +97,31 @@ Inventory tracks physical stock across four distinct categories: **Fermentables*
 
 ### 3.4 Module 4: Batches (`Batches`)
 
-The **Batches** module manages the complete lifecycle of every brew across **six distinct workflow stages**:
+The **Batches** module manages the complete lifecycle of every brew across **five distinct workflow stages**:
 
 ```
-[1. Scheduled] ──▶ [2. Converted / Order Ready] ──▶ [3. Prepped (Pulled)] ──▶ [4. Brew Day] ──▶ [5. Fermenting] ──▶ [6. Serving] ──▶ [Completed / Kicked]
+[1. Scheduled] ──▶ [2. Prepped (Pulled)] ──▶ [3. Brew Day] ──▶ [4. Fermenting] ──▶ [5. Serving] ──▶ [Completed / Kicked]
 ```
 
-#### Stage 1: Brew Schedule
+#### Stage 1: Multi-Batch Brew Schedule & Inventory Impact Planning
 | ID | Requirement | Priority |
 |---|---|---|
-| **BAT-01** | **Schedule Builder:** Schedule one or more Recipes onto target brew dates via a **Calendar View** (desktop) and **Agenda/Timeline View** (mobile). Display upcoming brew dates, estimated fermentation completion dates, and projected fermenter/keg availability. | P0 |
-| **BAT-02** | **Batch Numbering & Snapshot:** Automatically assign a sequential Batch Number (e.g., `BTB-042`) and snapshot the selected Recipe into a batch-specific **Brewing Recipe** so later edits to the master Recipe never corrupt historical batches. | P0 |
+| **BAT-01** | **Multi-Batch Schedule Builder (Recipe + Brew Date):** Allow planning **several batches at a time** in an interactive Brew Schedule workspace. For each planned batch, pick a recipe from **My Recipes** (A–Z sorted; the same recipe may be added multiple times) and select a target **Brew Date** (`YYYY-MM-DD`). **Explicit Non-Goal / Scope Boundary:** Brew dates exist strictly for internal planning inside Carson—**no calendar reminders, notifications, ICS/iCal feeds, or external calendar integrations** (Google Calendar, Apple Calendar, etc.) are required or built for brew schedule dates. | P0 |
+| **BAT-01b** | **Live Aggregated Ingredient Rollup & Inventory Impact (Red Shortages):** As each beer is added to, removed from, or reordered in the Brew Schedule, dynamically generate a combined ingredient list showing the **total amount needed across all recipes currently in the schedule** (with an expandable per-batch contribution breakdown). For each ingredient, display live **Inventory Impact**: **Current On-Hand Stock**, **Total Scheduled Need**, and **Projected Net Remaining (`On-Hand − Total Needed`)**. Any ingredient with a shortage (`Total Needed > On-Hand`, negative remaining balance, or unstocked/unmatched) MUST be prominently highlighted in **red** (red shortage amount/badge, red negative remaining delta, and red row emphasis), with order-aware sequential balance indicating which batch in the queue exhausts stock. | P0 |
+| **BAT-01c** | **Remove & Reorder Scheduled Batches:** Provide one-click **Remove** controls on every scheduled recipe and allow **reordering** the brew sequence via both drag-and-drop handles and explicit **Move Up / Move Down** buttons (touch-friendly on mobile/tablet). Reordering immediately updates the displayed sequence and sequential inventory impact, and persists on save. | P0 |
+| **BAT-01d** | **Explicit Save & Cancel Draft Editing:** Stage all Brew Schedule edits (adding recipes, changing dates, removing recipes, reordering) in an explicit draft session with an **Unsaved Changes** banner and dedicated **`Save Schedule`** and **`Cancel`** buttons. **Save Schedule** atomically commits all staged changes to the database; **Cancel** discards all unsaved edits and restores the last saved schedule without modifying persisted data. Navigating away with unsaved edits prompts confirmation. | P0 |
+| **BAT-01e** | **Supplier-Grouped Order List from Saved Schedule:** Once the Brew Schedule is saved/set (prompting to save first if edits are unsaved), provide a **"Generate Order List"** action that aggregates all net shortages across the current Brew Schedule and produces a dedicated **Order List grouped by Supplier / Vendor** (ordered by Approved Vendor priority, with an `Unassigned Supplier` section if any ingredient lacks a vendor link). Each ingredient in a supplier's order list is **directly clickable**, opening that ingredient's canonical **Supplier Product Page** in a new tab (falling back to a supplier search link if no product URL is saved yet). | P0 |
+| **BAT-01f** | **Automatic Past Brews List (Prior-Date Cutoff, Delete & Reschedule):** Any scheduled beer whose **Brew Date is prior to the current local date (`scheduled_brew_date < today`)** is automatically moved out of the **Current Brew Schedule** into a separate **Past Brews** list and excluded from the Current Brew Schedule's aggregated ingredient totals, inventory impact, and new order generation. Within **Past Brews**, the brewer can: (1) **Delete** any entry permanently (with confirmation), or (2) **Change the Brew Date**—setting a date on or after today (`>= today`) automatically moves the beer out of **Past Brews** and back into the **Current Brew Schedule** (immediately recalculating ingredient totals and inventory impact). | P0 |
+| **BAT-02** | **Batch Numbering & Snapshot:** Automatically assign a sequential Batch Number (e.g., `BTB-042`) and snapshot the selected Recipe into a batch-specific **Brewing Recipe** when scheduled batches are saved so later edits to the master Recipe never corrupt historical batches. | P0 |
 
-#### Stage 2: Convert to Brewing Recipe & Vendor Order List
-| ID | Requirement | Priority |
-|---|---|---|
-| **BAT-03** | **Automatic Inventory Reconciliation:** Convert the incoming Recipe into a concrete **Brewing Recipe** by matching each required ingredient against current available Inventory (checking exact name match, alias match, and Lovibond/type compatibility). | P0 |
-| **BAT-04** | **Interactive Substitution, AA% Adjustment & Yeast Guardrails:** When an exact ingredient is missing or low, suggest ranked in-stock substitutes—using Lovibond proximity for malts (e.g., `Maris Otter 3°L` for `2-Row 1.8°L`) and scraped **Similar Hop Varieties** (e.g., `Liberty` / `German Tradition` for `Hallertau Mittelfruh`). Automatically scale hop weights when the on-hand hop lot has a different `AA%` to preserve target IBUs, warn if target batch ABV exceeds the selected yeast's **Alcohol Tolerance**, and recalculate OG, FG, IBU, and SRM live. | P0 |
-| **BAT-05** | **Preferred-Vendor Order List:** For any remaining unfulfilled ingredients (single batch OR aggregated across multiple scheduled batches), generate a **Shopping / Order List** grouped by **Vendor** in preferred priority order (**1. MoreBeer**, **2. Williams Brewing**, **3. Great Fermentations**). Each line item displays needed shortfall, recommended vendor pack size & estimated price (e.g., `5 lb Unmilled` or `2 oz Pellet`), and a direct clickable **Supplier URL**. For items not yet linked to a product URL, provide one-tap search deep-links across all three preferred vendors so the brewer can find and attach the product URL in seconds. | P0 |
-| **BAT-06** | **Receive Order into Inventory:** Allow marking order-list items as `Ordered` and `Received`. Receiving an item automatically adds the purchased quantity to Inventory (creating a new Inventory record if needed) and re-evaluates batch readiness. | P0 |
-
-#### Stage 3: Prepare Ingredients ("Prep / Pull Sheet")
+#### Stage 2: Prepare Ingredients ("Prep / Pull Sheet")
 | ID | Requirement | Priority |
 |---|---|---|
 | **BAT-07** | **Location-Sorted Pull Sheet:** Present a clean mobile-optimized checklist of all ingredients required for the batch, grouped/sorted by **Storage Location** (e.g., Grain Bins → Hop Freezer → Yeast Fridge → Dry Goods). Each row shows **Ingredient Name**, **Required Amount** (with Lovibond `°L` or `AA%` badge for visual verification), and **Location**. | P0 |
 | **BAT-08** | **Interactive Weigh & Pull Checkoff:** Let the brewer check off each ingredient as it is weighed and optionally override the actual pulled amount (e.g., pulled `1.52 oz` instead of `1.50 oz`). | P0 |
 | **BAT-09** | **Atomic Inventory Deduction:** Once ingredients are checked off, provide a prominent **"Deduct Pulled Ingredients from Inventory"** action that atomically decrements each linked inventory item in a single transaction, marks the batch as `Prepped`, and prevents accidental double-deduction. Support a controlled **"Undo / Re-open Prep"** action that cleanly reverses ledger entries if needed. | P0 |
 
-#### Stage 4: Brew Day Instructions & Live Guide
+#### Stage 3: Brew Day Instructions & Live Guide
 | ID | Requirement | Priority |
 |---|---|---|
 | **BAT-10** | **Calculated Water & Mash Plan:** Display clear, calculated brew-day numbers derived from the batch grain bill and Equipment Profile: **Strike Water Volume**, **Strike Water Temperature**, **Target Mash Temperature(s)** & duration, **Mash-Out Temperature** & duration, and **Sparge Water Volume & Temperature** (or full-volume No-Sparge/BIAB mode). | P0 |
@@ -133,7 +130,7 @@ The **Batches** module manages the complete lifecycle of every brew across **six
 | **BAT-13** | **Pitch & Fermentation Target Handoff:** Display target chill/pitch temperature, yeast to pitch, and target **Fermentation Temperature** schedule directly at the end of the Brew Day view. | P0 |
 | **BAT-14** | **Brew Day Actuals Logging:** Lightweight tap-to-enter fields for actual Pre-Boil Gravity, Post-Boil/Original Gravity (OG), Volume into Fermenter, Mash Temp/pH, and freeform brew-day notes. | P0 |
 
-#### Stage 5: Fermentation Tracking
+#### Stage 4: Fermentation Tracking
 | ID | Requirement | Priority |
 |---|---|---|
 | **BAT-15** | **Start Fermentation:** Transition a batch into `Fermenting` by recording the **Fermenter ID** (selected from a managed list of fermenters such as `FV-1`, `FV-2`, showing which ones are currently free or occupied) and the **Fermentation Start Date**. | P0 |
@@ -141,7 +138,7 @@ The **Batches** module manages the complete lifecycle of every brew across **six
 | **BAT-17** | **Gravity & Temperature Log:** Allow logging manual gravity (`SG` or `°P`) and temperature readings with auto-calculated current ABV and apparent attenuation %, plus a clean time-series chart. | P1 |
 | **BAT-18** | **Telemetry Webhook Ready (Future-Proofing):** Expose a simple batch telemetry endpoint so future Tilt / RAPT Pill / iSpindel / Home Assistant integrations can stream live gravity & temperature directly into the active fermenter. | P2 |
 
-#### Stage 6: Serving / Packaging Tracking
+#### Stage 5: Serving / Packaging Tracking
 | ID | Requirement | Priority |
 |---|---|---|
 | **BAT-19** | **Package to Keg:** Transition a fermenting batch into `Serving` (automatically releasing the assigned **Fermenter ID**) by recording the **Keg ID** (selected from a managed list of kegs such as `KEG-01`..`KEG-08`), **Date Kegged**, **Final Gravity (FG)** (auto-computing final ABV & attenuation), carbonation target (`vol CO₂` / `PSI`), and optional tap/kegerator assignment. | P0 |
@@ -172,7 +169,7 @@ Carson is designed as a **Responsive Progressive Web App (PWA)** with a single c
 * **Persistent Left Sidebar (240px, collapsible to 64px icon rail):**
   1. **Dashboard** (`/`) — Active Cellar (Fermenters & Kegs), Upcoming Scheduled Batches, Pending Order Items, Low-Stock Warnings.
   2. **Batches** (`/batches`)
-     * Sub-views (top tabs): `Active & Upcoming` | `Schedule Calendar` | `Order List` | `History / Completed`
+     * Sub-views (top tabs): `Brew Schedule` (Current Schedule + Past Brews) | `Order List` (By Supplier) | `Active Pipeline` | `Completed`
   3. **Recipes** (`/recipes`) — Active Big Trees Brewing lineup ready to brew.
   4. **Inventory** (`/inventory`)
      * Sub-views (top tabs): `Fermentables` | `Hops` | `Yeast` | `Misc` | `By Location` | `Ledger`
@@ -201,25 +198,48 @@ Carson is designed as a **Responsive Progressive Web App (PWA)** with a single c
 │   └── /recipes/:id/edit          Recipe Editor (Column-Titled Fermentables, Hop Schedule, Yeast, Mash Targets)
 ├── /inventory                     Inventory Manager (Tabs: Fermentables | Hops | Yeast | Misc, Vendor Search/URL Add, Edit Stock + Name Rename)
 │   └── /inventory/:id             Ingredient Detail (Locked Specs & Vendor Link, Editable Name/Stock/Location, 1.5" QR Print, Ledger)
-├── /batches                       Batches Hub (Active Pipeline, Schedule Calendar, Combined Order List, History)
+├── /batches                       Batches Hub (Brew Schedule + Past Brews, Supplier Order List, Active Pipeline, Completed)
+│   ├── /batches/schedule          Multi-Batch Brew Schedule (Draft Save/Cancel, Reorder, Live Inventory Impact, Past Brews)
+│   ├── /batches/orders            Supplier-Grouped Order List (Clickable Ingredient -> Supplier Product Page, Receive to Stock)
 │   └── /batches/:id               Batch Workspace (Sticky Stage Stepper):
-│       ├── ?tab=recipe            1. Brewing Recipe & Inventory Mapping / Substitutions
-│       ├── ?tab=orders            2. Batch Shortage & Vendor Order List (Receive to Stock)
-│       ├── ?tab=prep              3. Ingredient Prep / Pull Sheet (By Location + Deduct Stock)
-│       ├── ?tab=brewday           4. Brew Day Guide (Water, Mash, Mash-Out, Hop Timers, Actuals)
-│       ├── ?tab=fermentation      5. Fermentation Tracker (Fermenter ID, Start Date, Temps, Readings)
-│       └── ?tab=serving           6. Serving & Kegging (Keg ID, Kegged Date, FG/ABV, Mark Kicked)
+│       ├── ?tab=recipe            1. Brewing Recipe Snapshot
+│       ├── ?tab=prep              2. Ingredient Prep / Pull Sheet (By Location + Deduct Stock)
+│       ├── ?tab=brewday           3. Brew Day Guide (Water, Mash, Mash-Out, Hop Timers, Actuals)
+│       ├── ?tab=fermentation      4. Fermentation Tracker (Fermenter ID, Start Date, Temps, Readings)
+│       └── ?tab=serving           5. Serving & Kegging (Keg ID, Kegged Date, FG/ABV, Mark Kicked)
 ├── /equipment                     Equipment Profiles (BrewZilla 65L), Fermenter Registry, Keg Registry & Approved Vendors
 └── /settings                      Units (US/Metric/Hybrid), Water Calculation Equations, Brewfather Credentials, SQLite Backup/Export
 ```
 
 ### 4.3 Mobile & Laptop Ergonomic Layouts (Key Screens)
 
+#### Desktop: Multi-Batch Brew Schedule & Inventory Impact (`/batches/schedule`)
+```text
++------------------+--------------------------------------------------------------------------+
+|  CARSON          |  BREW SCHEDULE   [*Current Schedule (3)*] [Past Brews (2)] [Order List] |
+|  Big Trees Brew  |  [Unsaved changes]                    [ Cancel ]   [ Save Schedule ]   |
+|------------------|--------------------------------------------------------------------------+
+|  Dashboard       |  + Add Beer: [ Select from My Recipes v ] [ Date: 2026-12-27 ] [ + Add ] |
+|  > Batches       |                                                                          |
+|  Recipes         |  PLANNED BREWS (Ordered)           | AGGREGATED INGREDIENTS & IMPACT     |
+|  Inventory       |  +-------------------------------+ | Ingredient     Need  Stock  Delta   |
+|  Library         |  | :: 1. West Coast IPA          | | Pale 2-Row     32 lb 25 lb -7 lb *  | <-- RED
+|  --------------  |  |    Date: [2026-12-27] [^][v]x | | Crystal 40L     2 lb  4 lb +2 lb    |
+|  Equipment       |  | :: 2. Sunset Red Ale          | | Citra Hops      6 oz  2 oz -4 oz *  | <-- RED
+|  Settings        |  |    Date: [2027-01-03] [^][v]x | | SafAle US-05    3 pk  4 pk +1 pk    |
+|                  |  | :: 3. Big Trees Porter        | |                                     |
+|                  |  |    Date: [2027-01-10] [^][v]x | | * 2 Shortages highlighted in RED    |
+|                  |  +-------------------------------+ | [ Generate Supplier Order List -> ] |
+|                  |                                    |                                     |
+|                  |  (Beers dated < today auto-move to [Past Brews]: Change Date or Delete)  |
++------------------+--------------------------------------------------------------------------+
+```
+
 #### Desktop: Batch Workspace (`/batches/:id`)
 ```text
 +------------------+------------------------------------------------------------------+
 |  CARSON          |  BTB-042: Sunset Red Ale   [Status: PREPPED]   [Edit Schedule]   |
-|  Big Trees Brew  |  (1) Recipe  (2) Orders  (3) Prep  [4] Brew Day  (5) Ferm (6) Keg|
+|  Big Trees Brew  |  (1) Recipe   (2) Prep   [3] Brew Day   (4) Ferm   (5) Keg       |
 |------------------|------------------------------------------------------------------+
 |  Dashboard       |  +-----------------------------+  +----------------------------+ |
 |  > Batches       |  | WATER & MASH INSTRUCTIONS   |  | LIVE BREW TIMER            | |
@@ -302,9 +322,8 @@ Carson is designed as a **Responsive Progressive Web App (PWA)** with a single c
 * **Carson MCP Server (`carson`)** with workflow tools and read-only default (`--allow-writes` gate) registered for Gotabot/Antigravity.
 
 ### Phase 2 — Full Batch Operations & Brew Day Execution
-* **Brew Schedule** (Calendar + Agenda view) & Batch creation/snapshotting.
-* **Recipe-to-Brewing-Recipe Conversion**, inventory reservation, substitution & AA% adjustment engine.
-* **Vendor-Grouped Order List** with clickable supplier URLs and "Receive to Inventory" workflow.
+* **Multi-Batch Brew Schedule** (plan multiple batches from My Recipes with internal Carson brew dates and zero external calendar integration; reorder & remove batches; explicit **Save / Cancel** draft editing; live aggregated ingredient totals & **red-highlighted inventory shortages**; automatic **Past Brews** list for dates `< today` with Delete & Change Brew Date to move back into Current Schedule) & Batch numbering/snapshotting.
+* **Supplier-Grouped Order List** generated from the saved Brew Schedule (each ingredient directly clickable to open the supplier's product page) and "Receive to Inventory" workflow.
 * **Prep / Pull Sheet** grouped by storage location with atomic inventory deduction & undo.
 * **Brew Day Guide** (calculated strike/sparge water, mash/mash-out temps, boil/hop schedule, live timers, Screen Wake Lock, actuals logging).
 * **Fermentation** (Fermenter ID, start date, temp profile, readings) & **Serving** (Keg ID, kegged date, FG/ABV, mark kicked) + Active Cellar Dashboard.
