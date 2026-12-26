@@ -694,3 +694,90 @@ def test_prep_ingredient_substitution_commit_undo_and_revert(client: TestClient)
     assert citra_rev["allocation_status"] == "shortage"
     assert citra_rev["alpha_acid_pct"] == 12.0
     assert citra_rev["actual_pulled_quantity"] is None
+
+
+def test_schedule_refresh_and_inventory_update_sync(client: TestClient):
+    ids = _seed_inventory_and_recipes(client)
+    today = "2026-12-26"
+
+    # Schedule West Coast IPA (needs 5000g Pale 2-Row, 500g Crystal 40L [unmatched], 156g Citra [50g on hand], 1 US-05)
+    saved = client.put(
+        "/api/v1/schedule",
+        json={
+            "local_date": today,
+            "entries": [{"recipe_id": ids["r1_id"], "scheduled_brew_date": "2026-12-28", "schedule_order": 0}],
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    sdata = saved.json()
+    assert len(sdata["current_schedule"]) == 1
+    assert sdata["current_schedule"][0]["status"] == "scheduled"
+    by_name = {i["ingredient_name"]: i for i in sdata["ingredient_impacts"]}
+    assert by_name["Crystal 40L"]["on_hand_quantity"] == 0.0
+    assert by_name["Crystal 40L"]["has_shortage"] is True
+    assert by_name["Citra Pellets"]["on_hand_quantity"] == 50.0
+    assert by_name["Citra Pellets"]["has_shortage"] is True
+
+    # 1. Adjust Citra Pellets via inventory API -> schedule & preview reflect new stock immediately
+    adj = client.post(
+        f"/api/v1/inventory/{ids['citra_id']}/adjust",
+        json={"mode": "set", "amount": 250.0, "notes": "Restocked Citra"},
+    )
+    assert adj.status_code == 200, adj.text
+
+    prev = client.post(
+        "/api/v1/schedule/preview",
+        json={
+            "local_date": today,
+            "entries": [
+                {
+                    "id": sdata["current_schedule"][0]["id"],
+                    "recipe_id": ids["r1_id"],
+                    "scheduled_brew_date": "2026-12-28",
+                    "schedule_order": 0,
+                }
+            ],
+        },
+    )
+    assert prev.status_code == 200, prev.text
+    prev_by_name = {i["ingredient_name"]: i for i in prev.json()["ingredient_impacts"]}
+    assert prev_by_name["Citra Pellets"]["on_hand_quantity"] == 250.0
+    assert prev_by_name["Citra Pellets"]["has_shortage"] is False
+
+    # 2. Add Crystal 40L to inventory -> automatically syncs batch readiness to ready_to_prep
+    created = client.post(
+        "/api/v1/inventory",
+        json={
+            "name": "Crystal 40L",
+            "category": "fermentable",
+            "quantity": 1000.0,
+            "unit_kind": "mass_g",
+            "color_lovibond": 40.0,
+            "location_text": "Specialty Bin",
+            "supplier_url": "https://www.morebeer.com/products/briess-caramel-40l-malt.html",
+        },
+    )
+    assert created.status_code == 201, created.text
+
+    refreshed = client.post(f"/api/v1/schedule/refresh?local_date={today}")
+    assert refreshed.status_code == 200, refreshed.text
+    rdata = refreshed.json()
+    assert rdata["shortage_count"] == 0
+    assert rdata["current_schedule"][0]["status"] == "ready_to_prep"
+    ref_by_name = {i["ingredient_name"]: i for i in rdata["ingredient_impacts"]}
+    assert ref_by_name["Crystal 40L"]["on_hand_quantity"] == 1000.0
+    assert ref_by_name["Crystal 40L"]["has_shortage"] is False
+    assert ref_by_name["Crystal 40L"]["inventory_item_id"] == created.json()["id"]
+
+    # 3. Simulate out-of-band DB stock change -> POST /schedule/refresh re-syncs status & impacts
+    with get_db() as conn:
+        conn.execute("UPDATE inventory_items SET quantity = 0.0 WHERE id = ?", (ids["citra_id"],))
+
+    refreshed2 = client.post(f"/api/v1/schedule/refresh?local_date={today}")
+    assert refreshed2.status_code == 200, refreshed2.text
+    r2 = refreshed2.json()
+    assert r2["shortage_count"] == 1
+    assert r2["current_schedule"][0]["status"] == "scheduled"
+    r2_by_name = {i["ingredient_name"]: i for i in r2["ingredient_impacts"]}
+    assert r2_by_name["Citra Pellets"]["on_hand_quantity"] == 0.0
+    assert r2_by_name["Citra Pellets"]["has_shortage"] is True

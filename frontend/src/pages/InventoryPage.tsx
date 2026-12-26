@@ -72,6 +72,8 @@ export function InventoryPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['inventory'] });
       qc.invalidateQueries({ queryKey: ['recipes'] });
+      qc.invalidateQueries({ queryKey: ['schedule'] });
+      qc.invalidateQueries({ queryKey: ['batches'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
     },
   });
@@ -80,6 +82,8 @@ export function InventoryPage() {
     mutationFn: (id: string) => api.deleteInventory(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['inventory'] });
+      qc.invalidateQueries({ queryKey: ['schedule'] });
+      qc.invalidateQueries({ queryKey: ['batches'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
     },
   });
@@ -540,6 +544,8 @@ function AddByVendorUrlModal({ prefs, onClose }: { prefs: UnitPrefs; onClose: ()
       }
       qc.invalidateQueries({ queryKey: ['inventory'] });
       qc.invalidateQueries({ queryKey: ['recipes'] });
+      qc.invalidateQueries({ queryKey: ['schedule'] });
+      qc.invalidateQueries({ queryKey: ['batches'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
       onClose();
     } catch (e: any) {
@@ -599,6 +605,8 @@ function AddByVendorUrlModal({ prefs, onClose }: { prefs: UnitPrefs; onClose: ()
       await api.createInventory(payload);
       qc.invalidateQueries({ queryKey: ['inventory'] });
       qc.invalidateQueries({ queryKey: ['recipes'] });
+      qc.invalidateQueries({ queryKey: ['schedule'] });
+      qc.invalidateQueries({ queryKey: ['batches'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
       onClose();
     } catch (e: any) {
@@ -1185,6 +1193,8 @@ function EditUserFieldsModal({
       qc.invalidateQueries({ queryKey: ['inventory-item', item.id] });
       qc.invalidateQueries({ queryKey: ['recipes'] });
       qc.invalidateQueries({ queryKey: ['recipe'] });
+      qc.invalidateQueries({ queryKey: ['schedule'] });
+      qc.invalidateQueries({ queryKey: ['batches'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
       onClose();
     },
@@ -1199,6 +1209,8 @@ function EditUserFieldsModal({
       setRefreshMsg('Refreshed ingredient name & characteristics from vendor website.');
       qc.invalidateQueries({ queryKey: ['inventory'] });
       qc.invalidateQueries({ queryKey: ['inventory-item', item.id] });
+      qc.invalidateQueries({ queryKey: ['schedule'] });
+      qc.invalidateQueries({ queryKey: ['batches'] });
     },
     onError: (e: any) => setErrorMsg(e.message),
   });

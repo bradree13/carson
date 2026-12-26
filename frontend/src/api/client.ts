@@ -1163,6 +1163,10 @@ export const api = {
   // Module 4: Multi-Batch Brew Schedule
   getSchedule: (localDate: string = getLocalDateIso()) =>
     request<BrewScheduleResponse>(`/api/v1/schedule?local_date=${encodeURIComponent(localDate)}`),
+  refreshSchedule: (localDate: string = getLocalDateIso()) =>
+    request<BrewScheduleResponse>(`/api/v1/schedule/refresh?local_date=${encodeURIComponent(localDate)}`, {
+      method: 'POST',
+    }),
   previewSchedule: (payload: { local_date: string; entries: BrewScheduleDraftEntry[] }) =>
     request<BrewScheduleResponse>('/api/v1/schedule/preview', {
       method: 'POST',

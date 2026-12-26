@@ -956,6 +956,7 @@ A pure server-side computation (`compute_schedule_ingredient_impacts`) backs bot
    * `has_shortage = shortage_quantity > 1e-6`
    * Any ingredient with `has_shortage == true` renders in **red** in the UI (red shortage badge, red negative remaining delta, subtle red row tint/border).
 7. Attach supplier routing metadata (`vendor_id`, `supplier_name`, `supplier_url`) from the linked `inventory_items` row; if unmatched or missing a URL, attach a prebuilt `fallback_search_url` targeting the #1 Approved Vendor.
+8. **Manual Refresh & Live Inventory Sync (`POST /api/v1/schedule/refresh`):** Inventory mutations (`inventory.py` and MCP `update_inventory`) immediately call `sync_batch_readiness_for_schedule` and invalidate `['schedule']` / `['batches']` client caches. The Brew Schedule right-hand panel also provides a dedicated **Refresh** button: when clean (`isDirty === false`), it invokes `POST /api/v1/schedule/refresh` to re-sync batch readiness and return fresh impacts; when unsaved draft edits exist (`isDirty === true`), it re-runs `POST /api/v1/schedule/preview` against live inventory without discarding draft edits.
 
 #### 6.1.3 Explicit Save / Cancel Draft Editing (`POST /api/v1/schedule/preview` + `PUT /api/v1/schedule`)
 * **Draft Isolation:** On the client, `BrewSchedulePage` keeps `savedSchedule` (last fetched server snapshot) separate from `draftEntries` (local editable array) and tracks `isDirty`.

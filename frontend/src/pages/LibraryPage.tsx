@@ -345,6 +345,8 @@ function AntigravityConvertModal({ recipe, prefs, onClose }: { recipe: LibraryRe
         location_text: '',
       });
       await qc.invalidateQueries({ queryKey: ['inventory'] });
+      qc.invalidateQueries({ queryKey: ['schedule'] });
+      qc.invalidateQueries({ queryKey: ['batches'] });
       setSelectedMap((prev) => ({ ...prev, [key]: created.id }));
     } catch (e: any) {
       const msg = String(e?.message || 'Could not add vendor link');
@@ -383,6 +385,8 @@ function AntigravityConvertModal({ recipe, prefs, onClose }: { recipe: LibraryRe
           : {}),
       });
       await qc.invalidateQueries({ queryKey: ['inventory'] });
+      qc.invalidateQueries({ queryKey: ['schedule'] });
+      qc.invalidateQueries({ queryKey: ['batches'] });
       setSelectedMap((prev) => ({ ...prev, [key]: created.id }));
       setManualFallbackUrlByKey((prev) => {
         const next = { ...prev };

@@ -120,6 +120,9 @@ export function InventoryDetailPage() {
       qc.invalidateQueries({ queryKey: ['inventory-item', id] });
       qc.invalidateQueries({ queryKey: ['inventory-tx', id] });
       qc.invalidateQueries({ queryKey: ['inventory'] });
+      qc.invalidateQueries({ queryKey: ['schedule'] });
+      qc.invalidateQueries({ queryKey: ['batches'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
     },
   });
 
@@ -143,6 +146,9 @@ export function InventoryDetailPage() {
       qc.invalidateQueries({ queryKey: ['inventory'] });
       qc.invalidateQueries({ queryKey: ['recipes'] });
       qc.invalidateQueries({ queryKey: ['recipe'] });
+      qc.invalidateQueries({ queryKey: ['schedule'] });
+      qc.invalidateQueries({ queryKey: ['batches'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
     },
   });
 
@@ -153,6 +159,8 @@ export function InventoryDetailPage() {
       setTimeout(() => setStatusMsg(null), 2500);
       qc.invalidateQueries({ queryKey: ['inventory-item', id] });
       qc.invalidateQueries({ queryKey: ['inventory'] });
+      qc.invalidateQueries({ queryKey: ['schedule'] });
+      qc.invalidateQueries({ queryKey: ['batches'] });
     },
   });
 

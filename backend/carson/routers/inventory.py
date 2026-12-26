@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query
 
 from carson.db import get_db, new_id, utc_now
+from carson.engine.batch_service import sync_batch_readiness_for_schedule
 from carson.engine.units import normalize_ingredient_name
 from carson.importers.suppliers import (
     VendorRateLimitedError,
@@ -296,6 +297,7 @@ async def create_inventory_from_url(req: InventoryFromUrlIn) -> InventoryItemOut
     payload = _preview_to_inventory_in(preview, quantity=req.quantity, location_text=req.location_text)
     with get_db() as conn:
         iid = _insert_inventory_record(conn, payload, canonical_url)
+        sync_batch_readiness_for_schedule(conn)
         row = conn.execute("SELECT * FROM inventory_items WHERE id = ?", (iid,)).fetchone()
         reserved_map = _get_reserved_map(conn)
     return _row_to_inventory_out(row, reserved_map)
@@ -326,6 +328,7 @@ def create_inventory_item(payload: InventoryItemIn) -> InventoryItemOut:
 
     with get_db() as conn:
         iid = _insert_inventory_record(conn, payload, canonical_url)
+        sync_batch_readiness_for_schedule(conn)
         row = conn.execute("SELECT * FROM inventory_items WHERE id = ?", (iid,)).fetchone()
         reserved_map = _get_reserved_map(conn)
     return _row_to_inventory_out(row, reserved_map)
@@ -492,6 +495,7 @@ def patch_inventory_user_fields(item_id: str, payload: InventoryUserPatchIn) -> 
                 """,
                 (new_id(), item_id, delta, new_qty, now),
             )
+        sync_batch_readiness_for_schedule(conn)
         row = conn.execute("SELECT * FROM inventory_items WHERE id = ?", (item_id,)).fetchone()
         reserved_map = _get_reserved_map(conn)
     return _row_to_inventory_out(row, reserved_map)
@@ -549,6 +553,7 @@ async def refresh_inventory_from_vendor(item_id: str) -> InventoryItemOut:
                 preview.ferm_temp_min_c, preview.ferm_temp_max_c, preview.rehydration_notes, now, item_id,
             ),
         )
+        sync_batch_readiness_for_schedule(conn)
         row = conn.execute("SELECT * FROM inventory_items WHERE id = ?", (item_id,)).fetchone()
         reserved_map = _get_reserved_map(conn)
     return _row_to_inventory_out(row, reserved_map)
@@ -577,6 +582,7 @@ def adjust_inventory_quantity(item_id: str, payload: InventoryAdjustIn) -> Inven
             """,
             (new_id(), item_id, delta, round(new_qty, 4), payload.notes or "Quick stock adjustment", now),
         )
+        sync_batch_readiness_for_schedule(conn)
         updated = conn.execute("SELECT * FROM inventory_items WHERE id = ?", (item_id,)).fetchone()
         reserved_map = _get_reserved_map(conn)
     return _row_to_inventory_out(updated, reserved_map)
@@ -598,3 +604,4 @@ def delete_inventory_item(item_id: str) -> None:
         cur = conn.execute("DELETE FROM inventory_items WHERE id = ?", (item_id,))
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="Inventory item not found")
+        sync_batch_readiness_for_schedule(conn)

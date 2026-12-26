@@ -12,6 +12,7 @@ import {
   ExternalLink,
   History,
   Plus,
+  RefreshCw,
   RotateCcw,
   Save,
   ShoppingCart,
@@ -109,6 +110,7 @@ export function BrewSchedulePage() {
   const [isDirty, setIsDirty] = useState(false);
   const [previewData, setPreviewData] = useState<BrewScheduleResponse | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
   const [catFilter, setCatFilter] = useState<'all' | IngredientCategory | 'shortages'>('all');
   const [toast, setToast] = useState<{ kind: 'ok' | 'err'; msg: string } | null>(null);
@@ -127,9 +129,10 @@ export function BrewSchedulePage() {
     [recipes],
   );
 
-  const { data: scheduleData, isLoading } = useQuery({
+  const { data: scheduleData, isLoading, isFetching: scheduleFetching } = useQuery({
     queryKey: ['schedule', todayLocal],
     queryFn: () => api.getSchedule(todayLocal),
+    staleTime: 0,
   });
   const { data: orders } = useQuery({
     queryKey: ['orders'],
@@ -317,6 +320,42 @@ export function BrewSchedulePage() {
     setIsDirty(false);
     setShowSavePrompt(false);
     setToast({ kind: 'ok', msg: 'Draft changes discarded.' });
+  };
+
+  const handleRefreshImpacts = async () => {
+    const reqId = ++previewReqId.current;
+    setIsRefreshing(true);
+    try {
+      if (isDirty) {
+        const res = await api.previewSchedule({
+          local_date: todayLocal,
+          entries: toDraftPayload(draftEntries),
+        });
+        if (reqId === previewReqId.current) {
+          setPreviewData(res);
+        }
+        qc.invalidateQueries({ queryKey: ['inventory'] });
+        qc.invalidateQueries({ queryKey: ['orders'] });
+      } else {
+        const fresh = await api.refreshSchedule(todayLocal);
+        if (reqId === previewReqId.current) {
+          setDraftEntries(toLocalDraftEntries(fresh.current_schedule));
+          setPreviewData(fresh);
+        }
+        qc.setQueryData(['schedule', todayLocal], fresh);
+        qc.invalidateQueries({ queryKey: ['batches'] });
+        qc.invalidateQueries({ queryKey: ['inventory'] });
+        qc.invalidateQueries({ queryKey: ['orders'] });
+        qc.invalidateQueries({ queryKey: ['dashboard'] });
+      }
+      setToast({ kind: 'ok', msg: 'Aggregated ingredients & inventory impact refreshed.' });
+    } catch (err: any) {
+      setToast({ kind: 'err', msg: err?.message || 'Failed to refresh inventory impact.' });
+    } finally {
+      if (reqId === previewReqId.current) {
+        setIsRefreshing(false);
+      }
+    }
   };
 
   const handleGenerateOrderClick = () => {
@@ -654,15 +693,28 @@ export function BrewSchedulePage() {
                     expand for per-batch breakdown.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleGenerateOrderClick}
-                  disabled={shortageCount === 0 || generateOrdersMutation.isPending}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-malt-950 text-sm font-semibold shrink-0"
-                >
-                  <ShoppingCart className="w-4 h-4" />
-                  {generateOrdersMutation.isPending ? 'Generating…' : 'Generate Order List'}
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleRefreshImpacts}
+                    disabled={isRefreshing || previewLoading}
+                    title="Refresh aggregated ingredients and on-hand inventory quantities"
+                    aria-label="Refresh aggregated ingredients and inventory impact"
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 min-h-[44px] rounded-xl bg-malt-800 hover:bg-malt-700 border border-malt-700 disabled:opacity-50 text-malt-100 text-sm font-medium shrink-0 transition-colors"
+                  >
+                    <RefreshCw className={`w-4 h-4 ${isRefreshing || scheduleFetching || previewLoading ? 'animate-spin' : ''}`} />
+                    <span>{isRefreshing ? 'Refreshing…' : 'Refresh'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleGenerateOrderClick}
+                    disabled={shortageCount === 0 || generateOrdersMutation.isPending}
+                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-malt-950 text-sm font-semibold shrink-0"
+                  >
+                    <ShoppingCart className="w-4 h-4" />
+                    {generateOrdersMutation.isPending ? 'Generating…' : 'Generate Order List'}
+                  </button>
+                </div>
               </div>
 
               {/* Shortage Summary Banner */}

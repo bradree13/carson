@@ -692,6 +692,9 @@ def update_inventory_stock_and_location(
                 """,
                 (new_id(), item_id, delta, round(new_qty, 4), notes or "Updated via Carson MCP", now),
             )
+        from carson.engine.batch_service import sync_batch_readiness_for_schedule
+
+        sync_batch_readiness_for_schedule(conn)
         updated = conn.execute("SELECT * FROM inventory_items WHERE id = ?", (item_id,)).fetchone()
 
     return _ok(

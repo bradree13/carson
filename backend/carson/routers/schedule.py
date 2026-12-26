@@ -119,6 +119,16 @@ def get_schedule(local_date: str | None = Query(default=None)) -> BrewScheduleRe
         return _load_persisted_schedule(conn, today_local)
 
 
+@router.post("/refresh", response_model=BrewScheduleResponse)
+def refresh_schedule(local_date: str | None = Query(default=None)) -> BrewScheduleResponse:
+    """Re-sync scheduled batch readiness against live inventory and return fresh ingredient impacts."""
+    today_local = resolve_local_date(local_date)
+    with get_db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        sync_batch_readiness_for_schedule(conn, today_local)
+        return _load_persisted_schedule(conn, today_local)
+
+
 @router.post("/preview", response_model=BrewScheduleResponse)
 def preview_schedule(payload: BrewScheduleDraftPayload) -> BrewScheduleResponse:
     """Stateless draft preview: computes live aggregated ingredient totals & red shortages without DB writes."""
