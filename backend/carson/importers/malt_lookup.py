@@ -4,12 +4,12 @@ import re
 
 # Standard reference table: (pattern, default_lovibond, potential_sg, fermentable_type)
 MALT_REFERENCE: list[tuple[str, float, float, str]] = [
-    (r"pilsner|pils\b", 1.7, 1.037, "base_malt"),
+    (r"\bpilsner|\bpils\b", 1.7, 1.037, "base_malt"),
     (r"2[\s-]?row|brewers malt|pale malt", 1.8, 1.037, "base_malt"),
     (r"maris otter|golden promise|pale ale", 3.0, 1.038, "base_malt"),
     (r"vienna", 3.5, 1.036, "base_malt"),
-    (r"munich\s*ii|dark munich", 9.0, 1.035, "base_malt"),
-    (r"munich", 6.0, 1.036, "base_malt"),
+    (r"\bmunich\s*ii|dark munich", 9.0, 1.035, "base_malt"),
+    (r"\bmunich\b", 6.0, 1.036, "base_malt"),
     (r"wheat malt|white wheat|red wheat", 2.3, 1.038, "base_malt"),
     (r"flaked oats|oats", 1.0, 1.033, "adjunct"),
     (r"flaked wheat|flaked barley|flaked corn|flaked rice", 1.5, 1.035, "adjunct"),

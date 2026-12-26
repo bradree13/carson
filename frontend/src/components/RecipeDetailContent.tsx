@@ -6,7 +6,7 @@ import {
   Thermometer,
 } from 'lucide-react';
 import { IngredientInventoryMeta, RecipeSpec } from '../api/client';
-import { formatLovibond, formatMass, formatTemp, UnitPrefs } from '../lib/units';
+import { formatLovibond, formatMass, formatTemp, hasSufficientStock, UnitPrefs } from '../lib/units';
 
 export interface RecipeDetailContentProps {
   recipe_spec: RecipeSpec;
@@ -73,14 +73,14 @@ function IngredientName({
         target="_blank"
         rel="noreferrer"
         title={meta.supplier_name ? `Open on ${meta.supplier_name}` : 'Open vendor product page'}
-        className="text-slate-100 hover:text-amber-300 underline decoration-slate-600 hover:decoration-amber-400 underline-offset-2 inline-flex items-center gap-1 font-medium transition-colors"
+        className="text-malt-100 hover:text-amber-300 underline decoration-malt-600 hover:decoration-amber-400 underline-offset-2 inline-flex items-center gap-1 font-medium transition-colors"
       >
         <span>{name}</span>
         <ExternalLink className="w-3 h-3 shrink-0 text-amber-400/80" />
       </a>
     );
   }
-  return <span className="text-slate-100">{name}</span>;
+  return <span className="text-malt-100">{name}</span>;
 }
 
 function IngredientLocationBadge({
@@ -94,14 +94,14 @@ function IngredientLocationBadge({
   const loc = meta?.location_text?.trim();
   if (loc) {
     return (
-      <span className="inline-flex items-center gap-1 text-[11px] font-mono px-1.5 py-0.5 rounded bg-slate-800/90 border border-slate-700/80 text-slate-200">
+      <span className="inline-flex items-center gap-1 text-[11px] font-mono px-1.5 py-0.5 rounded bg-malt-800/90 border border-malt-700/80 text-malt-200">
         <MapPin className="w-3 h-3 text-amber-400 shrink-0" />
         {loc}
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-500">
+    <span className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded bg-malt-900 border border-malt-800 text-malt-500">
       <MapPin className="w-3 h-3 shrink-0" />
       No location
     </span>
@@ -137,7 +137,8 @@ function StockQtyBadge({
   prefs: UnitPrefs;
 }) {
   if (!showStockQty) return null;
-  const hasEnough = meta != null && meta.quantity >= requiredAmount && meta.quantity > 0;
+  const unitKind = meta?.unit_kind ?? (category === 'yeast' ? 'count' : 'mass_g');
+  const hasEnough = meta != null && hasSufficientStock(meta.quantity, requiredAmount, unitKind);
   const label = formatStockQty(category, meta, prefs);
   return (
     <span className={hasEnough ? 'text-emerald-400 font-mono' : 'text-rose-400 font-mono'}>
@@ -209,7 +210,7 @@ export function RecipeDetailContent({
       )}
 
       {/* Style & Target Specs */}
-      <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5 space-y-2.5">
+      <div className="bg-malt-950/70 border border-malt-800 rounded-xl p-3.5 space-y-2.5">
         {bjcp || style_name ? (
           <>
             <div className="flex flex-wrap items-baseline gap-2">
@@ -218,9 +219,9 @@ export function RecipeDetailContent({
                   {bjcp.code}
                 </span>
               )}
-              <span className="font-semibold text-slate-100">{bjcp?.name || style_name}</span>
+              <span className="font-semibold text-malt-100">{bjcp?.name || style_name}</span>
               {(bjcp?.category || style_category) && (
-                <span className="text-xs text-slate-400">({bjcp?.category || style_category})</span>
+                <span className="text-xs text-malt-400">({bjcp?.category || style_category})</span>
               )}
             </div>
 
@@ -241,21 +242,21 @@ export function RecipeDetailContent({
                 ).map((m) => {
                   const ok = inRange(m.val, m.min, m.max);
                   return (
-                    <div key={m.label} className="bg-slate-900/90 border border-slate-800/80 rounded-lg px-2 py-1.5">
-                      <div className="text-[10px] text-slate-500">{m.label}</div>
+                    <div key={m.label} className="bg-malt-900/90 border border-malt-800/80 rounded-lg px-2 py-1.5">
+                      <div className="text-[10px] text-malt-500">{m.label}</div>
                       <div
                         className={
                           ok === true
                             ? 'text-emerald-300 font-semibold'
                             : ok === false
                               ? 'text-amber-300 font-semibold'
-                              : 'text-slate-200 font-semibold'
+                              : 'text-malt-200 font-semibold'
                         }
                       >
                         {m.val != null ? m.fmt(m.val) : '—'}
                       </div>
                       {m.min != null && m.max != null && (
-                        <div className="text-[10px] text-slate-500">
+                        <div className="text-[10px] text-malt-500">
                           {m.fmt(m.min)}–{m.fmt(m.max)}
                         </div>
                       )}
@@ -266,21 +267,21 @@ export function RecipeDetailContent({
             )}
           </>
         ) : (
-          <p className="text-xs text-slate-500">No BJCP style specified for this recipe.</p>
+          <p className="text-xs text-malt-500">No BJCP style specified for this recipe.</p>
         )}
       </div>
 
       {/* Fermentables */}
       <div>
-        <h3 className="text-xs uppercase font-semibold text-slate-400 mb-2">Fermentables</h3>
+        <h3 className="text-xs uppercase font-semibold text-malt-400 mb-2">Fermentables</h3>
         <div className="space-y-1.5">
           {recipe_spec.fermentables.map((f, idx) => {
             const meta = ingredientLinks?.[`fermentable:${idx}`];
             return (
-              <div key={idx} className="flex flex-wrap items-center justify-between gap-2 bg-slate-950/60 px-3 py-2 rounded-lg">
+              <div key={idx} className="flex flex-wrap items-center justify-between gap-2 bg-malt-950/60 px-3 py-2 rounded-lg">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
                   <IngredientName name={f.name} meta={meta} showInventoryMeta={showInventoryMeta} />
-                  <span className="text-xs text-slate-400">({formatLovibond(f.color_lovibond, prefs)})</span>
+                  <span className="text-xs text-malt-400">({formatLovibond(f.color_lovibond, prefs)})</span>
                   <IngredientLocationBadge meta={meta} showInventoryMeta={showInventoryMeta} />
                 </div>
                 <span className="font-mono shrink-0 inline-flex items-center gap-1.5">
@@ -301,15 +302,15 @@ export function RecipeDetailContent({
 
       {/* Hops */}
       <div>
-        <h3 className="text-xs uppercase font-semibold text-slate-400 mb-2">Hops</h3>
+        <h3 className="text-xs uppercase font-semibold text-malt-400 mb-2">Hops</h3>
         <div className="space-y-1.5">
           {recipe_spec.hops.map((h, idx) => {
             const meta = ingredientLinks?.[`hop:${idx}`];
             return (
-              <div key={idx} className="flex flex-wrap items-center justify-between gap-2 bg-slate-950/60 px-3 py-2 rounded-lg">
+              <div key={idx} className="flex flex-wrap items-center justify-between gap-2 bg-malt-950/60 px-3 py-2 rounded-lg">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
                   <IngredientName name={h.name} meta={meta} showInventoryMeta={showInventoryMeta} />
-                  <span className="text-xs text-slate-400">
+                  <span className="text-xs text-malt-400">
                     ({h.alpha_acid_pct}% AA · {h.use}
                     {h.time_min != null ? ` ${h.time_min}m` : h.dry_hop_day != null ? ` day ${h.dry_hop_day}` : ''})
                   </span>
@@ -333,15 +334,15 @@ export function RecipeDetailContent({
 
       {/* Yeast */}
       <div>
-        <h3 className="text-xs uppercase font-semibold text-slate-400 mb-2">Yeast</h3>
+        <h3 className="text-xs uppercase font-semibold text-malt-400 mb-2">Yeast</h3>
         <div className="space-y-1.5">
           {recipe_spec.yeasts.map((y, idx) => {
             const meta = ingredientLinks?.[`yeast:${idx}`];
             return (
-              <div key={idx} className="flex flex-wrap items-center justify-between gap-2 bg-slate-950/60 px-3 py-2 rounded-lg">
+              <div key={idx} className="flex flex-wrap items-center justify-between gap-2 bg-malt-950/60 px-3 py-2 rounded-lg">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
                   <IngredientName name={y.name} meta={meta} showInventoryMeta={showInventoryMeta} />
-                  <span className="text-xs text-slate-400">({y.attenuation_pct}% att.)</span>
+                  <span className="text-xs text-malt-400">({y.attenuation_pct}% att.)</span>
                   <IngredientLocationBadge meta={meta} showInventoryMeta={showInventoryMeta} />
                 </div>
                 <span className="font-mono shrink-0 inline-flex items-center gap-1.5">
@@ -362,17 +363,17 @@ export function RecipeDetailContent({
 
       {/* Misc Ingredients */}
       <div>
-        <h3 className="text-xs uppercase font-semibold text-slate-400 mb-2">Misc Ingredients</h3>
+        <h3 className="text-xs uppercase font-semibold text-malt-400 mb-2">Misc Ingredients</h3>
         {miscs.length > 0 ? (
           <div className="space-y-1.5">
             {miscs.map((m, idx) => {
               const meta = ingredientLinks?.[`misc:${idx}`];
               const metaText = formatMiscMeta(m);
               return (
-                <div key={idx} className="flex flex-wrap items-center justify-between gap-2 bg-slate-950/60 px-3 py-2 rounded-lg">
+                <div key={idx} className="flex flex-wrap items-center justify-between gap-2 bg-malt-950/60 px-3 py-2 rounded-lg">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
                     <IngredientName name={m.name} meta={meta} showInventoryMeta={showInventoryMeta} />
-                    {metaText && <span className="text-xs text-slate-400">({metaText})</span>}
+                    {metaText && <span className="text-xs text-malt-400">({metaText})</span>}
                     <IngredientLocationBadge meta={meta} showInventoryMeta={showInventoryMeta} />
                   </div>
                   <span className="font-mono shrink-0 inline-flex items-center gap-1.5">
@@ -390,18 +391,18 @@ export function RecipeDetailContent({
             })}
           </div>
         ) : (
-          <p className="text-xs text-slate-500 bg-slate-950/40 px-3 py-2 rounded-lg">No misc ingredients.</p>
+          <p className="text-xs text-malt-500 bg-malt-950/40 px-3 py-2 rounded-lg">No misc ingredients.</p>
         )}
       </div>
 
       {/* Mash Profile */}
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-          <h3 className="text-xs uppercase font-semibold text-slate-400 inline-flex items-center gap-1.5">
+          <h3 className="text-xs uppercase font-semibold text-malt-400 inline-flex items-center gap-1.5">
             <Flame className="w-3.5 h-3.5 text-orange-400" /> Mash Profile
           </h3>
           {recipe_spec.mash_profile_name && (
-            <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800 text-slate-300">
+            <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-malt-800 text-malt-300">
               {recipe_spec.mash_profile_name}
             </span>
           )}
@@ -409,10 +410,10 @@ export function RecipeDetailContent({
         {mashSteps.length > 0 ? (
           <div className="space-y-1.5">
             {mashSteps.map((m, idx) => (
-              <div key={`m-${idx}`} className="flex justify-between gap-2 bg-slate-950/60 px-3 py-2 rounded-lg">
+              <div key={`m-${idx}`} className="flex justify-between gap-2 bg-malt-950/60 px-3 py-2 rounded-lg">
                 <span>
                   {m.name || `Step ${idx + 1}`}
-                  {m.step_type && <span className="text-xs text-slate-400"> ({m.step_type})</span>}
+                  {m.step_type && <span className="text-xs text-malt-400"> ({m.step_type})</span>}
                 </span>
                 <span className="font-mono text-orange-300 shrink-0">
                   {formatTemp(m.target_temp_c, prefs)} · {m.duration_min} min
@@ -421,18 +422,18 @@ export function RecipeDetailContent({
             ))}
           </div>
         ) : (
-          <p className="text-xs text-slate-500 bg-slate-950/40 px-3 py-2 rounded-lg">No mash steps specified.</p>
+          <p className="text-xs text-malt-500 bg-malt-950/40 px-3 py-2 rounded-lg">No mash steps specified.</p>
         )}
       </div>
 
       {/* Fermentation Profile */}
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-          <h3 className="text-xs uppercase font-semibold text-slate-400 inline-flex items-center gap-1.5">
+          <h3 className="text-xs uppercase font-semibold text-malt-400 inline-flex items-center gap-1.5">
             <Thermometer className="w-3.5 h-3.5 text-violet-400" /> Fermentation Profile
           </h3>
           {recipe_spec.fermentation_profile_name && (
-            <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800 text-slate-300">
+            <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-malt-800 text-malt-300">
               {recipe_spec.fermentation_profile_name}
             </span>
           )}
@@ -440,7 +441,7 @@ export function RecipeDetailContent({
         {fermSteps.length > 0 ? (
           <div className="space-y-1.5">
             {fermSteps.map((f, idx) => (
-              <div key={`f-${idx}`} className="flex justify-between gap-2 bg-slate-950/60 px-3 py-2 rounded-lg">
+              <div key={`f-${idx}`} className="flex justify-between gap-2 bg-malt-950/60 px-3 py-2 rounded-lg">
                 <span>{f.name || `Step ${idx + 1}`}</span>
                 <span className="font-mono text-violet-300 shrink-0">
                   {formatTemp(f.target_temp_c, prefs)} · {f.duration_days} {f.duration_days === 1 ? 'day' : 'days'}
@@ -449,14 +450,14 @@ export function RecipeDetailContent({
             ))}
           </div>
         ) : (
-          <p className="text-xs text-slate-500 bg-slate-950/40 px-3 py-2 rounded-lg">No fermentation steps specified.</p>
+          <p className="text-xs text-malt-500 bg-malt-950/40 px-3 py-2 rounded-lg">No fermentation steps specified.</p>
         )}
       </div>
 
       {/* Water Profile */}
-      <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5 space-y-2.5">
+      <div className="bg-malt-950/70 border border-malt-800 rounded-xl p-3.5 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-xs uppercase font-semibold text-slate-400 inline-flex items-center gap-1.5">
+          <h3 className="text-xs uppercase font-semibold text-malt-400 inline-flex items-center gap-1.5">
             <Droplets className="w-3.5 h-3.5 text-cyan-400" /> Water Profile
           </h3>
           {water?.name && (
@@ -469,7 +470,7 @@ export function RecipeDetailContent({
         {water && (hasWaterIons || water.mash_ph != null || water.ph != null || water.name) ? (
           <>
             {water.source_name && water.source_name !== water.name && (
-              <p className="text-xs text-slate-400">Source water: {water.source_name}</p>
+              <p className="text-xs text-malt-400">Source water: {water.source_name}</p>
             )}
             {hasWaterIons && (
               <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center font-mono text-xs">
@@ -483,10 +484,10 @@ export function RecipeDetailContent({
                     { label: 'HCO₃⁻', val: water.bicarbonate_ppm },
                   ] as const
                 ).map((ion) => (
-                  <div key={ion.label} className="bg-slate-900/90 border border-slate-800/80 rounded-lg px-2 py-1.5">
-                    <div className="text-[10px] text-slate-500">{ion.label}</div>
+                  <div key={ion.label} className="bg-malt-900/90 border border-malt-800/80 rounded-lg px-2 py-1.5">
+                    <div className="text-[10px] text-malt-500">{ion.label}</div>
                     <div className="text-cyan-200 font-semibold">{ion.val != null ? ion.val.toFixed(0) : '—'}</div>
-                    <div className="text-[9px] text-slate-500">ppm</div>
+                    <div className="text-[9px] text-malt-500">ppm</div>
                   </div>
                 ))}
               </div>
@@ -494,17 +495,17 @@ export function RecipeDetailContent({
             {(water.mash_ph != null || water.ph != null || water.so4_cl_ratio != null) && (
               <div className="flex flex-wrap gap-2 pt-0.5 text-xs font-mono">
                 {water.mash_ph != null && (
-                  <span className="px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-300">
+                  <span className="px-2 py-1 rounded bg-malt-900 border border-malt-800 text-malt-300">
                     Mash pH: <strong className="text-cyan-300">{water.mash_ph.toFixed(2)}</strong>
                   </span>
                 )}
                 {water.ph != null && (
-                  <span className="px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-300">
+                  <span className="px-2 py-1 rounded bg-malt-900 border border-malt-800 text-malt-300">
                     Water pH: <strong className="text-cyan-300">{water.ph.toFixed(2)}</strong>
                   </span>
                 )}
                 {water.so4_cl_ratio != null && (
-                  <span className="px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-300">
+                  <span className="px-2 py-1 rounded bg-malt-900 border border-malt-800 text-malt-300">
                     SO₄:Cl: <strong className="text-cyan-300">{water.so4_cl_ratio.toFixed(2)}:1</strong>
                   </span>
                 )}
@@ -512,15 +513,15 @@ export function RecipeDetailContent({
             )}
           </>
         ) : (
-          <p className="text-xs text-slate-500">No water profile specified for this recipe.</p>
+          <p className="text-xs text-malt-500">No water profile specified for this recipe.</p>
         )}
       </div>
 
       {/* Notes (when present) */}
       {notes && notes.trim() && (
-        <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3.5 space-y-1">
-          <h3 className="text-xs uppercase font-semibold text-slate-400">Notes</h3>
-          <p className="text-xs text-slate-300 whitespace-pre-wrap">{notes}</p>
+        <div className="bg-malt-950/60 border border-malt-800 rounded-xl p-3.5 space-y-1">
+          <h3 className="text-xs uppercase font-semibold text-malt-400">Notes</h3>
+          <p className="text-xs text-malt-300 whitespace-pre-wrap">{notes}</p>
         </div>
       )}
     </div>

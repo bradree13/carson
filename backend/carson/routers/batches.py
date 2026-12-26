@@ -7,16 +7,21 @@ from fastapi import APIRouter, HTTPException, Query
 
 from carson.db import get_db, new_id, utc_now
 from carson.engine.batch_service import (
+    _load_inventory_lookup,
+    find_original_spec_ingredient,
     load_batch_detail,
     load_batch_summary,
+    resolve_inventory_row,
     snapshot_batch_from_recipe,
     sync_batch_readiness_for_schedule,
 )
 from carson.engine.brewing import calculate_abv
+from carson.engine.units import compute_shortage, stock_tolerance
 from carson.schemas import (
     BatchCreateIn,
     BatchDetailOut,
     BatchIngredientPullIn,
+    BatchIngredientSubstituteIn,
     BatchPatchIn,
     BatchSummaryOut,
     CompleteBrewDayIn,
@@ -227,6 +232,168 @@ def pull_batch_ingredient(batch_id: str, ing_id: str, payload: BatchIngredientPu
         return detail
 
 
+@router.patch("/{batch_id}/ingredients/{ing_id}/substitute", response_model=BatchDetailOut)
+def substitute_batch_ingredient(
+    batch_id: str,
+    ing_id: str,
+    payload: BatchIngredientSubstituteIn,
+) -> BatchDetailOut:
+    """Substitute a batch prep ingredient with an item from Inventory, or revert to the original recipe ingredient."""
+    now = utc_now()
+    with get_db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        batch = conn.execute(
+            "SELECT id, inventory_deducted_at, brewing_spec_json FROM batches WHERE id = ?",
+            (batch_id,),
+        ).fetchone()
+        if batch is None:
+            raise HTTPException(status_code=404, detail="Batch not found.")
+        if batch["inventory_deducted_at"] is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="Prep has already been committed and deducted from inventory. Undo Prep first to substitute ingredients.",
+            )
+
+        ing = conn.execute(
+            "SELECT * FROM batch_ingredients WHERE id = ? AND batch_id = ?",
+            (ing_id, batch_id),
+        ).fetchone()
+        if ing is None:
+            raise HTTPException(status_code=404, detail="Batch ingredient not found.")
+
+        inv_id = (payload.inventory_item_id or "").strip() or None
+
+        if inv_id is not None:
+            inv = conn.execute("SELECT * FROM inventory_items WHERE id = ?", (inv_id,)).fetchone()
+            if inv is None:
+                raise HTTPException(status_code=404, detail="Selected inventory item not found.")
+            if inv["category"] != ing["category"]:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Cannot substitute a {inv['category']} ('{inv['name']}') for a {ing['category']}.",
+                )
+
+            new_unit_kind = str(inv["unit_kind"])
+            if payload.actual_pulled_quantity is not None:
+                actual_qty: float | None = round(float(payload.actual_pulled_quantity), 4)
+            elif new_unit_kind != ing["unit_kind"]:
+                actual_qty = 1.0 if new_unit_kind == "count" else None
+            else:
+                actual_qty = None
+
+            qty_needed = actual_qty if actual_qty is not None else float(ing["required_quantity"] or 0.0)
+            on_hand = float(inv["quantity"] or 0.0)
+            shortage = round(compute_shortage(on_hand, qty_needed, new_unit_kind), 4)
+
+            color_lov = (
+                inv["color_lovibond"]
+                if (ing["category"] == "fermentable" and inv["color_lovibond"] is not None)
+                else ing["color_lovibond"]
+            )
+            aa_pct = (
+                inv["alpha_acid_pct"]
+                if (ing["category"] == "hop" and inv["alpha_acid_pct"] is not None)
+                else ing["alpha_acid_pct"]
+            )
+
+            conn.execute(
+                """
+                UPDATE batch_ingredients
+                SET inventory_item_id = ?,
+                    allocation_status = 'substituted',
+                    shortage_quantity = ?,
+                    unit_kind = ?,
+                    color_lovibond = ?,
+                    alpha_acid_pct = ?,
+                    location_snapshot = ?,
+                    pulled = 0,
+                    actual_pulled_quantity = ?,
+                    pulled_at = NULL
+                WHERE id = ?
+                """,
+                (
+                    inv["id"],
+                    shortage,
+                    new_unit_kind,
+                    color_lov,
+                    aa_pct,
+                    str(inv["location_text"] or ""),
+                    actual_qty,
+                    ing_id,
+                ),
+            )
+        else:
+            # Revert substitution back to original recipe ingredient
+            orig = find_original_spec_ingredient(
+                batch["brewing_spec_json"],
+                ing["category"],
+                ing["recipe_ingredient_name"],
+                ing["stage"] or "",
+                ing["addition_time_min"],
+            )
+            by_id, by_cat_norm, _ = _load_inventory_lookup(conn)
+            lookup_item = {
+                "inventory_item_id": orig.get("inventory_item_id") if orig else None,
+                "category": ing["category"],
+                "name": ing["recipe_ingredient_name"],
+            }
+            matched_inv = resolve_inventory_row(lookup_item, by_id, by_cat_norm)
+
+            req = float(ing["required_quantity"] or 0.0)
+            restored_unit_kind = str(orig["unit_kind"]) if orig and orig.get("unit_kind") else str(ing["unit_kind"])
+            orig_color = orig.get("color_lovibond") if orig else None
+            orig_aa = orig.get("alpha_acid_pct") if orig else None
+
+            if matched_inv is not None:
+                on_hand = float(matched_inv["quantity"] or 0.0)
+                shortage = round(compute_shortage(on_hand, req, restored_unit_kind), 4)
+                alloc_status = "matched" if shortage <= 0.0 else "shortage"
+                restored_inv_id = matched_inv["id"]
+                loc_snap = str(matched_inv["location_text"] or "")
+                color_lov = orig_color if orig_color is not None else matched_inv["color_lovibond"]
+                aa_pct = orig_aa if orig_aa is not None else matched_inv["alpha_acid_pct"]
+            else:
+                shortage = round(req, 4)
+                alloc_status = "unmatched"
+                restored_inv_id = None
+                loc_snap = ""
+                color_lov = orig_color
+                aa_pct = orig_aa
+
+            conn.execute(
+                """
+                UPDATE batch_ingredients
+                SET inventory_item_id = ?,
+                    allocation_status = ?,
+                    shortage_quantity = ?,
+                    unit_kind = ?,
+                    color_lovibond = ?,
+                    alpha_acid_pct = ?,
+                    location_snapshot = ?,
+                    pulled = 0,
+                    actual_pulled_quantity = NULL,
+                    pulled_at = NULL
+                WHERE id = ?
+                """,
+                (
+                    restored_inv_id,
+                    alloc_status,
+                    shortage,
+                    restored_unit_kind,
+                    color_lov,
+                    aa_pct,
+                    loc_snap,
+                    ing_id,
+                ),
+            )
+
+        conn.execute("UPDATE batches SET updated_at = ? WHERE id = ?", (now, batch_id))
+        sync_batch_readiness_for_schedule(conn)
+        detail = load_batch_detail(conn, batch_id)
+        assert detail is not None
+        return detail
+
+
 @router.post("/{batch_id}/commit-prep", response_model=BatchDetailOut)
 def commit_prep(batch_id: str) -> BatchDetailOut:
     """Atomically deduct all pulled ingredients from inventory, mark batch 'prepped', and guard against double-deduction."""
@@ -268,15 +435,20 @@ def commit_prep(batch_id: str) -> BatchDetailOut:
                 continue
 
             old_qty = float(inv["quantity"] or 0.0)
-            new_qty = round(old_qty - qty_to_deduct, 4)
-            if new_qty < 0:
+            raw_new_qty = old_qty - qty_to_deduct
+            tol = stock_tolerance(qty_to_deduct, str(inv["unit_kind"]))
+            if raw_new_qty < -tol:
+                new_qty = round(raw_new_qty, 4)
                 warnings.append(
                     f"'{inv['name']}' went negative by {abs(new_qty):.1f} ({inv['unit_kind']}) — clamped to 0 in stock."
                 )
                 clamped_qty = 0.0
                 actual_delta = -old_qty
+            elif raw_new_qty < 0:
+                clamped_qty = 0.0
+                actual_delta = -old_qty
             else:
-                clamped_qty = new_qty
+                clamped_qty = round(raw_new_qty, 4)
                 actual_delta = -qty_to_deduct
 
             conn.execute(
@@ -297,7 +469,7 @@ def commit_prep(batch_id: str) -> BatchDetailOut:
                     ing["id"],
                     round(actual_delta, 4),
                     round(clamped_qty, 4),
-                    f"Pulled for {batch_label}",
+                    f"Pulled for {batch_label} (sub for {ing['recipe_ingredient_name']})" if ing["allocation_status"] == "substituted" else f"Pulled for {batch_label}",
                     now,
                 ),
             )

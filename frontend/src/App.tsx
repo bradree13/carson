@@ -13,6 +13,7 @@ import { OrderListPage } from './pages/OrderListPage';
 import { RecipeDetailPage } from './pages/RecipeDetailPage';
 import { RecipeEditorPage } from './pages/RecipeEditorPage';
 import { RecipesPage } from './pages/RecipesPage';
+import { AskCarsonPage } from './pages/AskCarsonPage';
 import { SettingsPage } from './pages/SettingsPage';
 
 const queryClient = new QueryClient({
@@ -44,6 +45,7 @@ export function App() {
             <Route path="/batches/:id" element={<BatchWorkspacePage />} />
             <Route path="/equipment" element={<EquipmentPage />} />
             <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/ask-carson" element={<AskCarsonPage />} />
           </Routes>
         </AppShell>
       </BrowserRouter>

@@ -127,9 +127,23 @@ const SRM_HEX_TABLE: Array<[number, string]> = [
 ];
 
 export function srmToHex(srm: number | null | undefined): string {
-  if (srm === null || srm === undefined || srm <= 0) return '#334155';
+  if (srm === null || srm === undefined || srm <= 0) return '#633B22';
   for (const [limit, hex] of SRM_HEX_TABLE) {
     if (srm <= limit) return hex;
   }
   return '#160404';
+}
+
+export function stockTolerance(required: number, unitKind?: string | null): number {
+  if (unitKind === 'count') return 1e-6;
+  return Math.max(1e-6, Math.min(0.05, Math.abs(required) * 0.01));
+}
+
+export function hasSufficientStock(
+  available: number,
+  required: number,
+  unitKind?: string | null,
+): boolean {
+  if (available <= 0) return false;
+  return available + stockTolerance(required, unitKind) >= required;
 }

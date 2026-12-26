@@ -95,7 +95,7 @@ export function SettingsPage() {
     <div className="space-y-6 max-w-3xl">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Settings</h1>
-        <p className="text-sm text-slate-400">
+        <p className="text-sm text-malt-400">
           Display units, water calculation equations, Brewfather API sync credentials, and database backups
         </p>
       </div>
@@ -106,31 +106,31 @@ export function SettingsPage() {
         </div>
       )}
 
-      <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+      <section className="bg-malt-900 border border-malt-800 rounded-2xl p-5 space-y-4">
         <h2 className="font-semibold">Brewery & Display Units</h2>
         <div>
-          <label className="block text-xs text-slate-400 mb-1">Brewery Name</label>
-          <input value={breweryName} onChange={(e) => setBreweryName(e.target.value)} className="w-full px-3 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm" />
+          <label className="block text-xs text-malt-400 mb-1">Brewery Name</label>
+          <input value={breweryName} onChange={(e) => setBreweryName(e.target.value)} className="w-full px-3 py-2.5 bg-malt-950 border border-malt-800 rounded-xl text-sm" />
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
-            <label className="block text-xs text-slate-400 mb-1">Unit System</label>
-            <select value={unitSystem} onChange={(e) => setUnitSystem(e.target.value as any)} className="w-full px-3 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm">
+            <label className="block text-xs text-malt-400 mb-1">Unit System</label>
+            <select value={unitSystem} onChange={(e) => setUnitSystem(e.target.value as any)} className="w-full px-3 py-2.5 bg-malt-950 border border-malt-800 rounded-xl text-sm">
               <option value="imperial">US Imperial (lb, gal, °F)</option>
               <option value="metric">Metric (kg, L, °C)</option>
               <option value="hybrid">Hybrid</option>
             </select>
           </div>
           <div>
-            <label className="block text-xs text-slate-400 mb-1">Hop Weight Display</label>
-            <select value={hopUnit} onChange={(e) => setHopUnit(e.target.value as any)} className="w-full px-3 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm">
+            <label className="block text-xs text-malt-400 mb-1">Hop Weight Display</label>
+            <select value={hopUnit} onChange={(e) => setHopUnit(e.target.value as any)} className="w-full px-3 py-2.5 bg-malt-950 border border-malt-800 rounded-xl text-sm">
               <option value="oz">Ounces (oz)</option>
               <option value="g">Grams (g)</option>
             </select>
           </div>
           <div>
-            <label className="block text-xs text-slate-400 mb-1">Malt Color Display</label>
-            <select value={colorUnit} onChange={(e) => setColorUnit(e.target.value as any)} className="w-full px-3 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm">
+            <label className="block text-xs text-malt-400 mb-1">Malt Color Display</label>
+            <select value={colorUnit} onChange={(e) => setColorUnit(e.target.value as any)} className="w-full px-3 py-2.5 bg-malt-950 border border-malt-800 rounded-xl text-sm">
               <option value="lovibond">Lovibond (°L)</option>
               <option value="ebc">EBC</option>
             </select>
@@ -139,51 +139,51 @@ export function SettingsPage() {
       </section>
 
       {/* Water Calculation Equations & Parameters */}
-      <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+      <section className="bg-malt-900 border border-malt-800 rounded-2xl p-5 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="font-semibold flex items-center gap-2">
               <Droplets className="w-4 h-4 text-cyan-400" /> Water Calculation Equations
             </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <p className="text-xs text-malt-400 mt-0.5">
               Adjust the brewing water constants used to calculate Strike Water, Sparge Water, Pre-Boil Volume, and Strike Temperature.
             </p>
           </div>
           <button
             type="button"
             onClick={() => setWaterEq(DEFAULT_WATER_EQUATIONS)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-300"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-malt-800 hover:bg-malt-700 text-xs font-medium text-malt-300"
           >
             <RotateCcw className="w-3.5 h-3.5" /> Reset Defaults
           </button>
         </div>
 
         {/* Equation Reference Sheet */}
-        <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-3.5 space-y-1.5 font-mono text-xs text-slate-300">
+        <div className="bg-malt-950/80 border border-malt-800 rounded-xl p-3.5 space-y-1.5 font-mono text-xs text-malt-300">
           <div className="flex flex-wrap justify-between gap-2">
-            <span className="text-slate-400">1. Post-Boil</span>
+            <span className="text-malt-400">1. Post-Boil</span>
             <span>
               Batch Size + <span className="text-cyan-300">{trubDisplay} {isMetric ? 'L' : 'gal'}</span>
             </span>
           </div>
           <div className="flex flex-wrap justify-between gap-2">
-            <span className="text-slate-400">2. Pre-Boil</span>
+            <span className="text-malt-400">2. Pre-Boil</span>
             <span>
               Post-Boil + (<span className="text-cyan-300">{boilOffDisplay} {isMetric ? 'L/hr' : 'gal/hr'}</span> × Boil Time / 60)
             </span>
           </div>
           <div className="flex flex-wrap justify-between gap-2">
-            <span className="text-slate-400">3. Grain Absorption</span>
+            <span className="text-malt-400">3. Grain Absorption</span>
             <span>
               Mashed Grain × <span className="text-cyan-300">{absorptionDisplay} {isMetric ? 'L/kg' : 'gal/lb'}</span>
             </span>
           </div>
           <div className="flex flex-wrap justify-between gap-2">
-            <span className="text-slate-400">4. Total Water</span>
+            <span className="text-malt-400">4. Total Water</span>
             <span>Pre-Boil + Grain Absorption</span>
           </div>
           <div className="flex flex-wrap justify-between gap-2">
-            <span className="text-slate-400">5. Strike Water</span>
+            <span className="text-malt-400">5. Strike Water</span>
             <span>
               {waterEq.no_sparge ? (
                 <span className="text-amber-300">Total Water (No-Sparge Full Volume)</span>
@@ -196,11 +196,11 @@ export function SettingsPage() {
             </span>
           </div>
           <div className="flex flex-wrap justify-between gap-2">
-            <span className="text-slate-400">6. Sparge Water</span>
+            <span className="text-malt-400">6. Sparge Water</span>
             <span>{waterEq.no_sparge ? '0' : 'max(0, Total Water − Strike Water)'}</span>
           </div>
           <div className="flex flex-wrap justify-between gap-2">
-            <span className="text-slate-400">7. Strike Temp</span>
+            <span className="text-malt-400">7. Strike Temp</span>
             <span>
               (<span className="text-cyan-300">{waterEq.strike_temp_constant.toFixed(2)}</span> / R<sub>qt/lb</sub>) × (T<sub>mash</sub> −{' '}
               <span className="text-cyan-300">{grainTempDisplay}{isMetric ? '°C' : '°F'}</span>) + T<sub>mash</sub>
@@ -211,7 +211,7 @@ export function SettingsPage() {
         {/* Editable Parameters */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-sm">
           <div>
-            <label className="block text-xs text-slate-400 mb-1">
+            <label className="block text-xs text-malt-400 mb-1">
               Trub / Chiller Loss ({isMetric ? 'L' : 'gal'})
             </label>
             <input
@@ -223,12 +223,12 @@ export function SettingsPage() {
                 const v = Math.max(0, parseFloat(e.target.value) || 0);
                 setWaterEq((w) => ({ ...w, trub_chiller_loss_ml: isMetric ? v * 1000 : galToMl(v) }));
               }}
-              className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl font-mono text-sm"
+              className="w-full px-3 py-2 bg-malt-950 border border-malt-800 rounded-xl font-mono text-sm"
             />
           </div>
 
           <div>
-            <label className="block text-xs text-slate-400 mb-1">
+            <label className="block text-xs text-malt-400 mb-1">
               Boil-Off Rate ({isMetric ? 'L/hr' : 'gal/hr'})
             </label>
             <input
@@ -240,12 +240,12 @@ export function SettingsPage() {
                 const v = Math.max(0, parseFloat(e.target.value) || 0);
                 setWaterEq((w) => ({ ...w, boil_off_rate_ml_hr: isMetric ? v * 1000 : galToMl(v) }));
               }}
-              className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl font-mono text-sm"
+              className="w-full px-3 py-2 bg-malt-950 border border-malt-800 rounded-xl font-mono text-sm"
             />
           </div>
 
           <div>
-            <label className="block text-xs text-slate-400 mb-1">
+            <label className="block text-xs text-malt-400 mb-1">
               Grain Absorption ({isMetric ? 'L/kg' : 'gal/lb'})
             </label>
             <input
@@ -257,12 +257,12 @@ export function SettingsPage() {
                 const v = Math.max(0, parseFloat(e.target.value) || 0);
                 setWaterEq((w) => ({ ...w, grain_absorption_ml_g: isMetric ? v : galPerLbToMlPerG(v) }));
               }}
-              className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl font-mono text-sm"
+              className="w-full px-3 py-2 bg-malt-950 border border-malt-800 rounded-xl font-mono text-sm"
             />
           </div>
 
           <div>
-            <label className="block text-xs text-slate-400 mb-1">
+            <label className="block text-xs text-malt-400 mb-1">
               Water-to-Grist ({isMetric ? 'L/kg' : 'qt/lb'})
             </label>
             <input
@@ -274,12 +274,12 @@ export function SettingsPage() {
                 const v = Math.max(0.5, parseFloat(e.target.value) || 0.5);
                 setWaterEq((w) => ({ ...w, water_to_grist_ml_g: isMetric ? v : qtPerLbToMlPerG(v) }));
               }}
-              className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl font-mono text-sm"
+              className="w-full px-3 py-2 bg-malt-950 border border-malt-800 rounded-xl font-mono text-sm"
             />
           </div>
 
           <div>
-            <label className="block text-xs text-slate-400 mb-1">
+            <label className="block text-xs text-malt-400 mb-1">
               Mash Tun Deadspace ({isMetric ? 'L' : 'gal'})
             </label>
             <input
@@ -291,12 +291,12 @@ export function SettingsPage() {
                 const v = Math.max(0, parseFloat(e.target.value) || 0);
                 setWaterEq((w) => ({ ...w, mash_tun_deadspace_ml: isMetric ? v * 1000 : galToMl(v) }));
               }}
-              className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl font-mono text-sm"
+              className="w-full px-3 py-2 bg-malt-950 border border-malt-800 rounded-xl font-mono text-sm"
             />
           </div>
 
           <div>
-            <label className="block text-xs text-slate-400 mb-1">
+            <label className="block text-xs text-malt-400 mb-1">
               Room Grain Temp ({isMetric ? '°C' : '°F'})
             </label>
             <input
@@ -309,12 +309,12 @@ export function SettingsPage() {
                   setWaterEq((w) => ({ ...w, grain_temp_c: isMetric ? v : fToC(v) }));
                 }
               }}
-              className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl font-mono text-sm"
+              className="w-full px-3 py-2 bg-malt-950 border border-malt-800 rounded-xl font-mono text-sm"
             />
           </div>
 
           <div>
-            <label className="block text-xs text-slate-400 mb-1">
+            <label className="block text-xs text-malt-400 mb-1">
               Default Sparge Temp ({isMetric ? '°C' : '°F'})
             </label>
             <input
@@ -327,12 +327,12 @@ export function SettingsPage() {
                   setWaterEq((w) => ({ ...w, sparge_temp_c: isMetric ? v : fToC(v) }));
                 }
               }}
-              className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl font-mono text-sm"
+              className="w-full px-3 py-2 bg-malt-950 border border-malt-800 rounded-xl font-mono text-sm"
             />
           </div>
 
           <div>
-            <label className="block text-xs text-slate-400 mb-1">
+            <label className="block text-xs text-malt-400 mb-1">
               Palmer Strike Constant
             </label>
             <input
@@ -344,70 +344,70 @@ export function SettingsPage() {
                 const v = Math.max(0, parseFloat(e.target.value) || 0);
                 setWaterEq((w) => ({ ...w, strike_temp_constant: v }));
               }}
-              className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl font-mono text-sm"
+              className="w-full px-3 py-2 bg-malt-950 border border-malt-800 rounded-xl font-mono text-sm"
             />
           </div>
         </div>
 
-        <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+        <label className="inline-flex items-center gap-2 text-xs text-malt-300 cursor-pointer select-none">
           <input
             type="checkbox"
             checked={waterEq.no_sparge}
             onChange={(e) => setWaterEq((w) => ({ ...w, no_sparge: e.target.checked }))}
-            className="rounded border-slate-700 bg-slate-950 accent-amber-500"
+            className="rounded border-malt-700 bg-malt-950 accent-amber-500"
           />
           No-Sparge Mode (use full Total Water as Strike Water, Sparge = 0)
         </label>
       </section>
 
-      <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+      <section className="bg-malt-900 border border-malt-800 rounded-2xl p-5 space-y-4">
         <div>
           <h2 className="font-semibold">Brewfather API Credentials (Server-Side Only)</h2>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <p className="text-xs text-malt-400 mt-0.5">
             Stored locally in SQLite and never exposed to the browser. Used for one-click recipe and inventory migration.
           </p>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs text-slate-400 mb-1">Brewfather User ID</label>
-            <input value={bfUserId} onChange={(e) => setBfUserId(e.target.value)} className="w-full px-3 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm" />
+            <label className="block text-xs text-malt-400 mb-1">Brewfather User ID</label>
+            <input value={bfUserId} onChange={(e) => setBfUserId(e.target.value)} className="w-full px-3 py-2.5 bg-malt-950 border border-malt-800 rounded-xl text-sm" />
           </div>
           <div>
-            <label className="block text-xs text-slate-400 mb-1">
+            <label className="block text-xs text-malt-400 mb-1">
               API Key {data?.brewfather?.has_api_key ? '(Saved — enter new to replace)' : ''}
             </label>
-            <input type="password" value={bfApiKey} onChange={(e) => setBfApiKey(e.target.value)} placeholder="••••••••" className="w-full px-3 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm" />
+            <input type="password" value={bfApiKey} onChange={(e) => setBfApiKey(e.target.value)} placeholder="••••••••" className="w-full px-3 py-2.5 bg-malt-950 border border-malt-800 rounded-xl text-sm" />
           </div>
         </div>
         <button
           onClick={() => saveMut.mutate()}
           disabled={saveMut.isPending}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm"
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-malt-950 font-semibold text-sm"
         >
           <Save className="w-4 h-4" /> Save Settings
         </button>
       </section>
 
-      <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+      <section className="bg-malt-900 border border-malt-800 rounded-2xl p-5 space-y-4">
         <div>
           <h2 className="font-semibold">AHA Member Credentials (Server-Side Only)</h2>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <p className="text-xs text-malt-400 mt-0.5">
             Stored locally in SQLite and never exposed to the browser. Used automatically only when importing a member-only American Homebrewers Association recipe URL into your Recipe Library.
           </p>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs text-slate-400 mb-1">AHA Username / Email</label>
+            <label className="block text-xs text-malt-400 mb-1">AHA Username / Email</label>
             <input
               value={ahaUsername}
               onChange={(e) => setAhaUsername(e.target.value)}
               autoComplete="off"
               placeholder="member@example.com"
-              className="w-full px-3 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm"
+              className="w-full px-3 py-2.5 bg-malt-950 border border-malt-800 rounded-xl text-sm"
             />
           </div>
           <div>
-            <label className="block text-xs text-slate-400 mb-1">
+            <label className="block text-xs text-malt-400 mb-1">
               AHA Password {data?.aha?.has_password ? '(Saved — enter new to replace)' : ''}
             </label>
             <input
@@ -416,27 +416,27 @@ export function SettingsPage() {
               onChange={(e) => setAhaPassword(e.target.value)}
               autoComplete="new-password"
               placeholder="••••••••"
-              className="w-full px-3 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm"
+              className="w-full px-3 py-2.5 bg-malt-950 border border-malt-800 rounded-xl text-sm"
             />
           </div>
         </div>
         <button
           onClick={() => saveMut.mutate()}
           disabled={saveMut.isPending}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm"
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-malt-950 font-semibold text-sm"
         >
           <Save className="w-4 h-4" /> Save Settings
         </button>
       </section>
 
-      <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <section className="bg-malt-900 border border-malt-800 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="font-semibold">Database Backup</h2>
-          <p className="text-xs text-slate-400">Download a consistent snapshot of your SQLite database.</p>
+          <p className="text-xs text-malt-400">Download a consistent snapshot of your SQLite database.</p>
         </div>
         <a
           href="/api/v1/backup/download"
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm font-medium shrink-0"
+          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-malt-800 hover:bg-malt-700 text-sm font-medium shrink-0"
         >
           <Download className="w-4 h-4 text-amber-400" /> Download carson.db
         </a>

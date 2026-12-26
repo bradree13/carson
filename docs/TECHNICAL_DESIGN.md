@@ -2,9 +2,9 @@
 
 **Project:** Carson (Big Trees Brewing Management System)  
 **Repository:** `skullcreak/carson`  
-**Version:** 1.7  
-**Date:** December 22, 2026  
-**Status:** Phase 1 Implemented & Live (`https://carson.treehouse.gotabot.ai/`, port `8085`); Phase 2 Stage 3 Updated to Brew Day Instructions & Brew Log; Section 7.2 Overhauled for Deterministic AHA Single-URL Library Importer  
+**Version:** 1.10  
+**Date:** December 24, 2026  
+**Status:** Phase 1 & Phase 2 Implemented & Live (`https://carson.treehouse.gotabot.ai/`, port `8085`); Section 7.3 Added for MoreBeer All-Grain Kit PDF Importer  
 **Related Document:** [PRD.md](./PRD.md)
 
 ---
@@ -115,6 +115,7 @@ erDiagram
     BATCHES ||--o{ ORDER_ITEMS : "generates"
     BATCHES ||--o{ FERMENTATION_READINGS : "logs"
     VESSELS ||--o{ BATCHES : "fermenter_or_keg"
+    CHAT_SESSIONS ||--o{ CHAT_MESSAGES : "contains"
 ```
 
 ### 4.2 Relational SQLite Schema (`DDL`)
@@ -302,8 +303,8 @@ CREATE TABLE library_recipes (
     style_name              TEXT DEFAULT '',
     style_category          TEXT DEFAULT '',
     recipe_type             TEXT NOT NULL DEFAULT 'All Grain',
-    source_type             TEXT NOT NULL CHECK (source_type IN ('brewfather', 'aha', 'beerxml', 'beerjson', 'manual')),
-    source_external_id      TEXT,                      -- Brewfather recipe ID or canonical AHA URL
+    source_type             TEXT NOT NULL CHECK (source_type IN ('brewfather', 'aha', 'morebeer', 'beerxml', 'beerjson', 'manual')),
+    source_external_id      TEXT,                      -- Brewfather recipe ID, canonical AHA URL, or canonical MoreBeer PDF URL
     source_url              TEXT DEFAULT '',
     batch_size_ml           REAL NOT NULL,
     boil_time_min           INTEGER NOT NULL DEFAULT 60,
@@ -504,6 +505,29 @@ CREATE TABLE app_settings (
     value_json              TEXT NOT NULL,
     updated_at              TEXT NOT NULL
 );
+
+CREATE TABLE chat_sessions (
+    id                      TEXT PRIMARY KEY,
+    title                   TEXT NOT NULL DEFAULT 'New Conversation',
+    agy_conversation_id     TEXT,
+    focus_source            TEXT CHECK (focus_source IN ('recipe', 'library') OR focus_source IS NULL),
+    focus_recipe_id         TEXT,
+    created_at              TEXT NOT NULL,
+    updated_at              TEXT NOT NULL
+);
+
+CREATE INDEX idx_chat_sessions_updated ON chat_sessions(updated_at DESC);
+
+CREATE TABLE chat_messages (
+    id                      TEXT PRIMARY KEY,
+    session_id              TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+    role                    TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+    content                 TEXT NOT NULL,
+    context_summary_json    TEXT,
+    created_at              TEXT NOT NULL
+);
+
+CREATE INDEX idx_chat_messages_session ON chat_messages(session_id, created_at);
 ```
 
 > **Idempotent Schema Migration (`backend/carson/db.py`):** Existing Phase 1 SQLite databases are upgraded cleanly at startup via column-existence checks:
@@ -1059,7 +1083,30 @@ Instead of flat-scraping `<main>`, isolate each semantic DOM region before runni
 
 ---
 
-### 7.3 Supplier Product Auto-Fill Scraper & Preferred Vendors (`backend/carson/importers/suppliers.py`)
+### 7.3 MoreBeer All-Grain Kit PDF Importer (`backend/carson/importers/morebeer_pdf.py`)
+
+MoreBeer recipe kit instruction sheets (`KIT*.pdf`, commonly hosted on `morebeer.com/cdn/shop/files/*.pdf` or `cdn.shopify.com`) pack multiple kit formats (`LME KIT`, `DME KIT`, `Mini Mash`, `ALL-GRAIN KIT`) into side-by-side columns on Page 1 alongside a mixed liquid + dry `SUGGESTED YEAST` block, single- or two-column `HOPS`, `Other Additions`, and a rotated vertical tap-handle cutout, followed by Page 2 `RECIPE TIPS` and `BEER STATS` adjacent to a tasting/record-keeping sheet. Carson implements a **100% deterministic, coordinate-aware PDF extraction pipeline** using pure-Python `pypdf` (`visitor_text` matrix coordinates) with zero LLM calls and zero external system binaries:
+
+* **Library-Only Destination:** Imported MoreBeer PDFs save exclusively to **`library_recipes`** (`source_type = 'morebeer'`), never directly into `recipes` / My Recipes.
+* **All-Grain + Dry Yeast Isolation:** Strictly extracts the **All-Grain** fermentable column and **Dry Yeast** recommendations—ignoring LME/DME/Mini-Mash columns, `(Extract Only)` additions, and liquid yeast strains (`White Labs`, `Wyeast`, `Imperial`, `Omega`, `Giga`).
+
+#### Stage 1: SSRF-Guarded Fetch & Product-URL Resolution
+1. **Allowlist & Normalization:** Normalize protocol-relative `//morebeer.com/...` URLs to `https://`. Validate `http`/`https` scheme and hostname in `{"morebeer.com", "www.morebeer.com", "cdn.morebeer.com", "cdn.shopify.com", "moreflavor.com", "www.moreflavor.com"}` (re-validating redirect targets and enforcing a 25 MB download cap).
+2. **Product-Page Auto-Resolution:** If the user pastes a MoreBeer kit product page URL (HTML response instead of `%PDF`), scan anchors for the recipe sheet `.pdf` link (excluding generic `All-Grain-Brewing*.pdf` instructions) and fetch that PDF automatically. Also support direct `.pdf` uploads via `POST /api/v1/library/import/file`.
+3. **Magic-Byte Check:** Verify `%PDF` header before invoking `PdfReader`.
+
+#### Stage 2: Coordinate-Aware Layout Segmentation (`pypdf` `visitor_text`)
+Extract upright text runs `(x, y, text)` combining `cm` and `tm` transforms while discarding rotated tap-handle text (`|tm[1]| > 0.1` or `|tm[2]| > 0.1`):
+1. **Title & Kit Code (Page 1 Top-Left):** Join wrapped title lines (`x < 290`, above kit headers) and capture optional `XKIT###`/`KIT###` footer code for tags/metadata.
+2. **Dry Yeast Extraction (`SUGGESTED YEAST`, Page 1 Top-Right):** Group same-row runs (`x >= 285` and left of tap-handle cutout `x < 435`) and retain only dry yeast lines (`Dry:` / dry yeast brands such as `CellarScience Dry`, `Fermentis Dry`, `Lallemand Dry`, `LalBrew Dry`, `Mangrove Jack's Dry`, `Danstar Dry`). Parse `lab`, `code`, `name`, `form = "dry"`, and realistic `attenuation_pct` / fermentation temp ranges. Select the first dry yeast as primary `recipe_spec.yeasts[0]` and return all extracted dry yeasts in `yeast_alternatives` so the brewer can switch between them in the Import Preview Modal.
+3. **All-Grain Fermentables Isolation:** Locate the `ALL-GRAIN` header (`ALL-GRAIN KIT`, `ALL-GRAIN (KIT###)`, or single-column `ALL-GRAIN`) and any sibling headers on the same row (`LME KIT`, `DME KIT`, `Mini Mash`). Compute horizontal boundaries `[x_min, x_max]` via midpoints between adjacent column headers (or full left-of-tap-handle width for single-column All-Grain PDFs), extracting base malts and `SPECIALTY MALTS` strictly above `HOPS` and applying `malt_lookup.guess_malt_specs()`.
+4. **Hops (Single- & Two-Column):** Segment between `HOPS` and `Other Additions`. Detect two-column hop blocks (e.g., Pliny the Elder) via X-coordinate clustering of bullet/quantity starts, reading left sub-column then right sub-column top-to-bottom and joining wrapped continuation lines. Parse quantity, form (`Whole` → `leaf`, default `pellet`), reference `alpha_acid_pct`, use (`boil`, `flameout`, `hopstand`, `dry_hop`, `mash`, `first_wort`), time (`time_min` / `dry_hop_day`), and cross-reference `(see recipe tips pg. 2)` against Page 2 all-grain instructions (e.g., mash hops).
+5. **Other Additions:** Below `Other Additions` (excluding `XKIT###` footer), skip `(Extract Only)` lines, promote non-duplicate fermentable sugars (e.g., `Corn Sugar`) into `fermentables` (`type = "sugar"`), and add clarifiers/finings/spices to `miscs`.
+6. **Page 2 Recipe Tips & Beer Stats:** Isolate left-hand `RECIPE TIPS` (`x < 260`) to extract mash temperature (`MashStep`), fermentation temperature (`FermentationStep`), boil duration, and clean brewer notes; isolate bottom-left `BEER STATS` (`x < 180`) to parse `EST. Original Gravity` (expanding ranges like `1.046–53`), `SRM`, `IBU's`, and `EST. ABV %` into `PublishedRecipeSpecs` for side-by-side Published vs. Calculated reconciliation warnings.
+
+---
+
+### 7.4 Supplier Product Auto-Fill Scraper & Preferred Vendors (`backend/carson/importers/suppliers.py`)
 
 Carson seeds the user's **Preferred Vendor Registry** in ranked priority order:
 
@@ -1101,6 +1148,29 @@ When the user pastes any supplier product link into the Inventory or Order form:
 
 ---
 
+### 7.5 Ask Carson — Antigravity (`agy`) Brewing Advisor Chat (`backend/carson/engine/ask_carson.py` & `routers/chat.py`)
+
+* **Architecture Overview:**
+  * **Ask Carson** provides a persisted, multi-turn conversational brewing assistant accessible directly under **Settings** in the navigation menu (`/ask-carson`).
+  * Every user prompt is routed through the Carson backend (`POST /api/v1/chat/sessions/{session_id}/messages/stream` for SSE streaming, or `POST /api/v1/chat/sessions/{session_id}/messages` for synchronous JSON), which queries SQLite in read-only fashion to construct a live **Big Trees Brewing Context Snapshot** and sends the enriched prompt to the local **Antigravity (`agy`)** CLI.
+* **Live Brewery Context Snapshot Builder (`build_brewery_context_snapshot()`):**
+  * **Brewery Settings & Equipment:** Active display units (`unit_system`, `hop_unit`, `color_unit`), default Equipment Profile (e.g., BrewZilla 65L batch size, boil-off rate, efficiency), and priority-ranked Approved Vendors.
+  * **Inventory (`inventory_items`):** All items grouped by category (`fermentable`, `hop`, `yeast`, `misc`) with human-formatted on-hand stock (honoring 16 oz → 1 lb rollover and unit preferences, flagging `0` stock explicitly), storage location, supplier, and technical brewing metadata:
+    * Fermentables: Lovibond (`°L`), maltster, fermentable type, diastatic power, max usage %, flavor notes.
+    * Hops: AA%, hop form, crop year, flavor notes, similar varieties.
+    * Yeast: lab, code, form, attenuation %, fermentation temp range, flavor notes.
+  * **My Recipes (`recipes`):** Full A–Z list of active recipes with style, batch size, calculated OG/FG/ABV/IBU/SRM, mash/ferm targets, brewer notes, and complete ingredient lists (including Lovibond `°L`, AA%, hop timing/use, and inventory links).
+  * **Recipe Library (`library_recipes`):** All imported Brewfather & AHA recipes with source, style, batch size, specs, and ingredient lists. Includes a **context-budget guardrail**: when the library is large (`> 60` recipes), full ingredient bills are always included for any **Focused Recipe** and library recipes matching keywords in the user's question, while remaining library entries are compacted to concise one-line summaries (name, style, OG/IBU/SRM, key ingredients) so prompts stay fast and within model context limits.
+  * **Active Cellar & Schedule:** Compact summary of currently scheduled/prepped/fermenting/serving batches and assigned vessels (`FV-*`, `KEG-*`).
+  * **Optional Focused Recipe:** When the user selects a specific recipe (`focus_source` = `'recipe'` | `'library'`, `focus_recipe_id`) in the chat header, that recipe's full bill—and live on-hand stock comparison for each ingredient—is pinned at the top of the prompt context.
+* **Antigravity (`agy`) Execution & Streaming Protocol:**
+  * Resolves the CLI binary via `CARSON_AGY_BIN` or `shutil.which("agy")` (respects `CARSON_DISABLE_AGY=1` for offline/test environments, optional `CARSON_AGY_MODEL`, optional `CARSON_AGY_AGENT`, and `CARSON_ASK_TIMEOUT_SEC` defaulting to `120` seconds).
+  * Invokes `agy --print <prompt> --output-format stream-json --disable-slash-commands --print-timeout <timeout>s` (never passes `--dangerously-skip-permissions`; embeds strict read-only advisory instructions so Antigravity answers directly from Carson's live brewery data without executing shell commands or mutating files/databases).
+  * **Multi-Turn Continuity:** Stores `agy_conversation_id` returned by `agy`'s `init`/`result` event on `chat_sessions`. Subsequent turns pass `--conversation <agy_conversation_id>` together with a fresh live brewery snapshot (so mid-chat inventory or recipe edits are immediately visible). If resuming `--conversation` fails (e.g., expired session), the engine automatically retries once as a fresh `agy` turn seeded with the recent SQLite `chat_messages` transcript.
+  * **NDJSON → SSE Streaming:** Parses `agy` `stream-json` lines (`event: "init"`, `event: "step_update"` where `step_type == "agent_response"` → `text_delta`, and `event: "result"`), streaming `text/event-stream` events (`start`, `delta`, `done`, `error`) to the React chat window and cleanly killing the subprocess on timeout or client disconnect.
+
+---
+
 ## 8. REST API Specification (`/api/v1`)
 
 | Domain | Method & Path | Purpose |
@@ -1109,7 +1179,8 @@ When the user pastes any supplier product link into the Inventory or Order form:
 | **Library** | `GET /api/v1/library` | Search/filter Library recipes (sorted `LOWER(name) ASC`) |
 | | `POST /api/v1/library/import/brewfather-api` | Pull & preview/commit recipes from Brewfather API |
 | | `POST /api/v1/library/import/aha` | Fetch & deterministically parse AHA URL (or pasted HTML/text) into Library preview payload (`published_specs`, `yeast_alternatives`, `fermentation_alternatives`, `paywall_detected`, `warnings`, `duplicate_library_id`; no scaling) |
-| | `POST /api/v1/library/import/file` | Parse uploaded Brewfather JSON, BeerXML, BeerJSON, or AHA HTML |
+| | `POST /api/v1/library/import/morebeer-pdf` | Fetch & deterministically parse a MoreBeer kit PDF URL (or MoreBeer kit product URL) extracting the All-Grain kit and Dry Yeast into a Library preview payload (`published_specs`, `yeast_alternatives`, `warnings`, `duplicate_library_id`) |
+| | `POST /api/v1/library/import/file` | Parse uploaded Brewfather JSON, BeerXML, BeerJSON, AHA HTML, or MoreBeer PDF |
 | | `POST /api/v1/library` | Commit verified import into `library_recipes` |
 | | `POST /api/v1/library/{id}/convert-preview` | Run Antigravity (`agy`) + live vendor search conversion preview (with grain Lovibond ratings) |
 | | `POST /api/v1/library/{id}/promote` | Promote Library recipe into active `recipes` table with mapped `inventory_item_id`s |
@@ -1152,6 +1223,14 @@ When the user pastes any supplier product link into the Inventory or Order form:
 | | `CRUD /api/v1/vendors` & `POST /api/v1/vendors/reorder` | Manage dynamic Approved Vendor list & priority ranks |
 | **Settings** | `GET/PUT /api/v1/settings` | Unit system (`imperial`/`metric`/`hybrid`), **Water Calculation Equations** (`water_equations`), Brewery metadata, Brewfather API config |
 | | `GET /api/v1/backup/download` | Safe online SQLite backup download (`.db` snapshot) |
+| **Ask Carson** | `GET /api/v1/chat/status` | Check Antigravity (`agy`) availability, configured model, and live brewery context counts (`recipes`, `inventory`, `library`, `active_batches`) |
+| | `GET /api/v1/chat/sessions` | List saved Ask Carson chat sessions ordered by `updated_at DESC` |
+| | `POST /api/v1/chat/sessions` | Create a new chat session (with optional `title`, `focus_source`, `focus_recipe_id`) |
+| | `GET /api/v1/chat/sessions/{id}` | Fetch chat session metadata and full ordered message transcript |
+| | `PATCH /api/v1/chat/sessions/{id}` | Update session `title` or optional focused recipe (`focus_source`, `focus_recipe_id`) |
+| | `DELETE /api/v1/chat/sessions/{id}` | Delete a chat session and cascade-delete its messages |
+| | `POST /api/v1/chat/sessions/{id}/messages` | Send a question to Antigravity (`agy`) with live brewery context and return persisted user + assistant messages |
+| | `POST /api/v1/chat/sessions/{id}/messages/stream` | Send a question to Antigravity (`agy`) with live brewery context and stream SSE events (`start`, `delta`, `done`, `error`) |
 
 ---
 
@@ -1196,8 +1275,32 @@ frontend/
         ├── BrewSchedulePage.tsx       # [Phase 2] Multi-batch schedule builder (Save/Cancel draft, reorder, live red-shortage impact, Past Brews)
         ├── OrderListPage.tsx          # [Phase 2] Supplier-grouped order list w/ clickable ingredient -> supplier page & Receive to Stock
         ├── EquipmentPage.tsx      # BrewZilla 65L Profile, Fermenters, Kegs, Dynamic Approved Vendors
-        └── SettingsPage.tsx       # Units, Water Calculation Equations (7 live formulas + editable defaults), Brewfather Sync, SQLite Backup
+        ├── SettingsPage.tsx       # Units, Water Calculation Equations (7 live formulas + editable defaults), Brewfather Sync, SQLite Backup
+        └── AskCarsonPage.tsx      # Ask Carson — Antigravity streaming chat window w/ live brewery context & focus recipe selector
 ```
+
+### 9.4 Visual Theme & Dark Beer Color System (`malt-*` & `ale-canvas` Tailwind v4 `@theme`)
+Carson replaces cold blue-black/slate surfaces with a bespoke **Dark Beer** Tailwind CSS v4 `@theme` color scale (`ale-canvas`, `malt-*`, and `stout-veil`) defined in `frontend/src/index.css`. To give crisp visual separation between boxes and the workspace background without harsh brightness, the right-hand `<main>` workspace canvas uses a warmer, lighter **Nut Brown Ale (`ale-canvas` `#6E462B`)**, while cards, modals, sidebar, and recessed wells use deeper **Dark Lager (`#331D10`)** and **Roasted Stout (`#22130A`)** surfaces with subtle stout drop elevation:
+
+| Token | Hex | Beer Style Inspiration | UI Role |
+|---|---|---|---|
+| `stout-veil` | `#180C05` | Imperial Stout Shadow | Modal backdrop scrim (`bg-stout-veil/80`) & card elevation shadows |
+| `malt-950` | `#22130A` | Roasted Stout (`~39 SRM`) | Recessed input/table wells, dark CTA button text |
+| `malt-900` | `#331D10` | Munich Dunkel / Dark Lager (`~28 SRM`) | Primary cards/boxes, sidebar, mobile header, bottom nav, modals, PWA `theme_color` |
+| `malt-800` | `#492A17` | Deep English Brown Ale (`~22 SRM`) | Card borders, table dividers, secondary buttons, hover fills |
+| `malt-700` | `#633B22` | Toasted Caramel Brown (`~17 SRM`) | Input borders, button hover fills, active neutral pills, unknown-SRM swatch fallback |
+| `ale-canvas` | `#6E462B` | Warm Nut Brown Ale (`~14 SRM`) | Right-hand `<main>` workspace canvas — clearly lighter than `malt-900`/`malt-800` boxes (`1.94:1` surface separation) yet warm and glare-free |
+| `malt-600` | `#845232` | Copper Amber Malt | Strong dividers & emphasis borders |
+| `malt-500` | `#C19B74` | Biscuit Malt | Subtle captions, empty hints, placeholders |
+| `malt-400` | `#E0C4A0` | Munich Malt | Secondary labels, subtitles, inactive navigation icons (`4.88:1` on `ale-canvas`, `9.50:1` on `malt-900`) |
+| `malt-300` | `#EEDAC0` | Pale Malt | Standard body text |
+| `malt-200` | `#F6EAD7` | Oat Cream | Emphasized body text |
+| `malt-100` | `#FCF4E8` | Stout Head / Nitro Foam | Primary headings and foreground text (`7.48:1` on `ale-canvas`, `14.54:1` on `malt-900`) |
+| `malt-50` | `#FFFBF4` | Crisp Beer Foam | Brightest highlight text |
+
+* **Accents & Semantic Statuses:** Primary CTAs and active navigation states retain warm **amber/copper (`amber-500` / `amber-400`)**, while operational status chips keep high-contrast `emerald`, `sky`, `purple`, `rose`, and `red` tokens (all verified WCAG AA/AAA against `malt-950` and `malt-900`).
+* **PWA & Brand Assets:** `frontend/index.html` (`theme-color: #331D10`), `frontend/public/manifest.webmanifest` (`background_color: #6E462B`, `theme_color: #331D10`), and `frontend/public/icon.svg` stay synchronized with the palette.
+* **SVG & Print Exceptions:** Fermentation gravity chart gridlines/axes (`FermentationTab.tsx`) use `malt-800` / `malt-400` / `malt-900` hex tokens; printable thermal/paper QR labels (`QrLabelModal.tsx`) intentionally preserve `#000000` on `#ffffff` for reliable optical scanning.
 
 ---
 
@@ -1224,9 +1327,9 @@ carson/
 │   │   ├── db.py                  # SQLite WAL engine, defaults seeding & idempotent profile backfill
 │   │   ├── schemas.py             # Pydantic v2 request/response, RecipeSpec, WaterEquationsSettings
 │   │   ├── mcp_server.py          # Carson MCP server ('carson', read-only default, --allow-writes gate)
-│   │   ├── engine/                # brewing.py (math + water/mash), converter.py (Antigravity + fallback), units.py
-│   │   ├── importers/             # brewfather.py, aha.py, suppliers.py, vendor_search.py, malt_lookup.py
-│   │   └── routers/               # dashboard.py, equipment.py, inventory.py, library.py, recipes.py, settings.py (+ Phase 2: schedule.py, batches.py, orders.py)
+│   │   ├── engine/                # brewing.py (math + water/mash), converter.py (Antigravity + fallback), ask_carson.py (Ask Carson context + agy chat), units.py
+│   │   ├── importers/             # brewfather.py, aha.py, morebeer_pdf.py, suppliers.py, vendor_search.py, malt_lookup.py
+│   │   └── routers/               # dashboard.py, equipment.py, inventory.py, library.py, recipes.py, schedule.py, batches.py, orders.py, settings.py, chat.py
 │   └── tests/                     # 27-test pytest unit & integration suite
 └── frontend/                      # React + TypeScript + Vite + Tailwind PWA
 ```

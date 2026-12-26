@@ -155,7 +155,7 @@ CREATE TABLE IF NOT EXISTS library_recipes (
     style_name         TEXT DEFAULT '',
     style_category     TEXT DEFAULT '',
     recipe_type        TEXT NOT NULL DEFAULT 'All Grain',
-    source_type        TEXT NOT NULL CHECK (source_type IN ('brewfather', 'aha', 'beerxml', 'beerjson', 'manual')),
+    source_type        TEXT NOT NULL CHECK (source_type IN ('brewfather', 'aha', 'morebeer', 'beerxml', 'beerjson', 'manual')),
     source_external_id TEXT,
     source_url         TEXT DEFAULT '',
     batch_size_ml      REAL NOT NULL,
@@ -325,6 +325,25 @@ CREATE TABLE IF NOT EXISTS app_settings (
     value_json TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS chat_sessions (
+    id                  TEXT PRIMARY KEY,
+    title               TEXT NOT NULL DEFAULT 'New Conversation',
+    agy_conversation_id TEXT,
+    focus_source        TEXT CHECK (focus_source IN ('recipe', 'library') OR focus_source IS NULL),
+    focus_recipe_id     TEXT,
+    created_at          TEXT NOT NULL,
+    updated_at          TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id                   TEXT PRIMARY KEY,
+    session_id           TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+    role                 TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+    content              TEXT NOT NULL,
+    context_summary_json TEXT,
+    created_at           TEXT NOT NULL
+);
 """
 
 
@@ -377,6 +396,57 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_ferm_readings_batch ON fermentation_readings(batch_id, recorded_at ASC)"
     )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_chat_sessions_updated ON chat_sessions(updated_at DESC)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_chat_messages_session ON chat_messages(session_id, created_at ASC)"
+    )
+
+    # v1.10: expand library_recipes.source_type CHECK constraint to include 'morebeer'
+    lib_tbl = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='library_recipes'"
+    ).fetchone()
+    if lib_tbl and lib_tbl["sql"] and "'morebeer'" not in lib_tbl["sql"]:
+        conn.commit()
+        conn.execute("PRAGMA foreign_keys = OFF")
+        try:
+            conn.execute(
+                """
+                CREATE TABLE library_recipes_new (
+                    id                 TEXT PRIMARY KEY,
+                    name               TEXT NOT NULL,
+                    author             TEXT DEFAULT '',
+                    style_name         TEXT DEFAULT '',
+                    style_category     TEXT DEFAULT '',
+                    recipe_type        TEXT NOT NULL DEFAULT 'All Grain',
+                    source_type        TEXT NOT NULL CHECK (source_type IN ('brewfather', 'aha', 'morebeer', 'beerxml', 'beerjson', 'manual')),
+                    source_external_id TEXT,
+                    source_url         TEXT DEFAULT '',
+                    batch_size_ml      REAL NOT NULL,
+                    boil_time_min      INTEGER NOT NULL DEFAULT 60,
+                    efficiency_pct     REAL NOT NULL DEFAULT 75.0,
+                    og                 REAL,
+                    fg                 REAL,
+                    abv_pct            REAL,
+                    ibu                REAL,
+                    color_srm          REAL,
+                    recipe_spec_json   TEXT NOT NULL,
+                    raw_import_payload TEXT,
+                    tags_json          TEXT NOT NULL DEFAULT '[]',
+                    notes              TEXT DEFAULT '',
+                    imported_at        TEXT NOT NULL,
+                    updated_at         TEXT NOT NULL,
+                    UNIQUE(source_type, source_external_id)
+                )
+                """
+            )
+            conn.execute("INSERT INTO library_recipes_new SELECT * FROM library_recipes")
+            conn.execute("DROP TABLE library_recipes")
+            conn.execute("ALTER TABLE library_recipes_new RENAME TO library_recipes")
+            conn.commit()
+        finally:
+            conn.execute("PRAGMA foreign_keys = ON")
 
 
 def init_db(db_path: Path | None = None) -> None:

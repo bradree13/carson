@@ -1,9 +1,77 @@
 @import "tailwindcss";
 
+@theme {
+  /* Dark Beer Palette — Lighter Warm Brown Ale Canvas + Deeper Dark Lager & Stout Boxes */
+  --color-stout-veil: #180C05;
+  --color-ale-canvas: #6E462B;
+  --color-malt-950: #22130A;
+  --color-malt-900: #331D10;
+  --color-malt-800: #492A17;
+  --color-malt-700: #633B22;
+  --color-malt-600: #845232;
+  --color-malt-500: #C19B74;
+  --color-malt-400: #E0C4A0;
+  --color-malt-300: #EEDAC0;
+  --color-malt-200: #F6EAD7;
+  --color-malt-100: #FCF4E8;
+  --color-malt-50: #FFFBF4;
+}
+
 @layer base {
+  html {
+    color-scheme: dark;
+    background-color: var(--color-ale-canvas);
+    color: var(--color-malt-100);
+  }
+
   html, body {
     overscroll-behavior-y: none;
   }
+
+  body {
+    background-color: var(--color-ale-canvas);
+  }
+
+  ::selection {
+    background-color: rgba(245, 158, 11, 0.38);
+    color: var(--color-malt-50);
+  }
+
+  * {
+    scrollbar-color: var(--color-malt-800) var(--color-malt-950);
+    scrollbar-width: thin;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: var(--color-malt-950);
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-malt-700);
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--color-malt-600);
+  }
+}
+
+/* Lighter Brown Ale right-hand workspace backdrop with subtle warm depth */
+.ale-workspace-bg {
+  background-color: var(--color-ale-canvas);
+  background-image: radial-gradient(ellipse at top right, rgba(146, 94, 56, 0.35), transparent 65%);
+}
+
+/* Subtle stout elevation shadow so dark-lager boxes stand out sharply against the lighter Brown Ale canvas */
+main .bg-malt-900.border,
+main .bg-malt-900\/90.border,
+main .bg-malt-900\/80.border {
+  box-shadow: 0 3px 12px rgba(24, 12, 5, 0.34);
 }
 
 .safe-pb {

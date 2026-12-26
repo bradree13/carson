@@ -128,12 +128,12 @@ export function OrderListPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Supplier Order List</h1>
-          <p className="text-sm text-slate-400">
+          <p className="text-sm text-malt-400">
             Grouped by Approved Vendor priority. Click any ingredient to open its Supplier Product Page directly.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <label className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs text-slate-300 cursor-pointer">
+          <label className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-malt-900 border border-malt-800 text-xs text-malt-300 cursor-pointer">
             <input
               type="checkbox"
               checked={showReceived}
@@ -146,7 +146,7 @@ export function OrderListPage() {
             type="button"
             onClick={() => refreshMutation.mutate()}
             disabled={refreshMutation.isPending}
-            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-semibold"
+            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl bg-amber-500 hover:bg-amber-400 text-malt-950 text-sm font-semibold"
           >
             <RefreshCw className={`w-4 h-4 ${refreshMutation.isPending ? 'animate-spin' : ''}`} />
             Sync from Brew Schedule
@@ -177,28 +177,28 @@ export function OrderListPage() {
       {/* Order Status Counters */}
       {orders && (
         <div className="grid grid-cols-3 gap-3">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5">
-            <div className="text-xs uppercase text-slate-400">Needed</div>
+          <div className="bg-malt-900 border border-malt-800 rounded-2xl p-3.5">
+            <div className="text-xs uppercase text-malt-400">Needed</div>
             <div className="text-2xl font-bold text-red-400 mt-1">{orders.needed_count}</div>
           </div>
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5">
-            <div className="text-xs uppercase text-slate-400">Ordered (In Transit)</div>
+          <div className="bg-malt-900 border border-malt-800 rounded-2xl p-3.5">
+            <div className="text-xs uppercase text-malt-400">Ordered (In Transit)</div>
             <div className="text-2xl font-bold text-amber-300 mt-1">{orders.ordered_count}</div>
           </div>
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5">
-            <div className="text-xs uppercase text-slate-400">Received</div>
+          <div className="bg-malt-900 border border-malt-800 rounded-2xl p-3.5">
+            <div className="text-xs uppercase text-malt-400">Received</div>
             <div className="text-2xl font-bold text-emerald-400 mt-1">{orders.received_count}</div>
           </div>
         </div>
       )}
 
       {isLoading ? (
-        <div className="text-center py-12 text-slate-400">Loading order list…</div>
+        <div className="text-center py-12 text-malt-400">Loading order list…</div>
       ) : groups.length === 0 ? (
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center space-y-3">
-          <ShoppingCart className="w-8 h-8 text-slate-600 mx-auto" />
-          <div className="font-medium text-slate-200">No items on the supplier order list.</div>
-          <p className="text-sm text-slate-400 max-w-md mx-auto">
+        <div className="bg-malt-900 border border-malt-800 rounded-2xl p-8 text-center space-y-3">
+          <ShoppingCart className="w-8 h-8 text-malt-600 mx-auto" />
+          <div className="font-medium text-malt-200">No items on the supplier order list.</div>
+          <p className="text-sm text-malt-400 max-w-md mx-auto">
             Add batches to your{' '}
             <Link to="/batches/schedule" className="text-amber-400 hover:underline">
               Brew Schedule
@@ -211,12 +211,12 @@ export function OrderListPage() {
           {groups.map((grp) => (
             <section
               key={grp.vendor_id ?? grp.supplier_name}
-              className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden"
+              className="bg-malt-900 border border-malt-800 rounded-2xl overflow-hidden"
             >
-              <div className="px-4 py-3.5 bg-slate-950/60 border-b border-slate-800 flex items-center justify-between gap-2">
+              <div className="px-4 py-3.5 bg-malt-950/60 border-b border-malt-800 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
-                  <span className="font-semibold text-base text-slate-100">{grp.supplier_name}</span>
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
+                  <span className="font-semibold text-base text-malt-100">{grp.supplier_name}</span>
+                  <span className="text-xs px-2 py-0.5 rounded-full bg-malt-800 text-malt-300">
                     {grp.items.length} item{grp.items.length === 1 ? '' : 's'}
                   </span>
                 </div>
@@ -232,7 +232,7 @@ export function OrderListPage() {
                 )}
               </div>
 
-              <div className="divide-y divide-slate-800/80">
+              <div className="divide-y divide-malt-800/80">
                 {grp.items.map((item) => {
                   const productHref = item.supplier_url || item.fallback_search_url;
                   const isReceived = item.status === 'received';
@@ -241,7 +241,7 @@ export function OrderListPage() {
                     <div
                       key={item.id}
                       className={`p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 ${
-                        isReceived ? 'opacity-65 bg-slate-950/30' : ''
+                        isReceived ? 'opacity-65 bg-malt-950/30' : ''
                       }`}
                     >
                       <div className="min-w-0 flex-1 space-y-1">
@@ -268,11 +268,11 @@ export function OrderListPage() {
                             {item.status}
                           </span>
                           {!item.supplier_url && (
-                            <span className="text-[10px] text-slate-400">(opens vendor search)</span>
+                            <span className="text-[10px] text-malt-400">(opens vendor search)</span>
                           )}
                         </div>
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
-                          <span className="font-mono text-slate-200 font-medium">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-malt-400">
+                          <span className="font-mono text-malt-200 font-medium">
                             Need: {formatQuantity(item.quantity_to_order, item.unit_kind, item.category, prefs)}
                           </span>
                           <span className="capitalize">{item.category}</span>
@@ -283,7 +283,7 @@ export function OrderListPage() {
                                 <Link
                                   key={sb.id}
                                   to={`/batches/${sb.id}?tab=prep`}
-                                  className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200 hover:text-amber-300 font-mono text-[11px]"
+                                  className="px-1.5 py-0.5 rounded bg-malt-800 text-malt-200 hover:text-amber-300 font-mono text-[11px]"
                                 >
                                   {formatBatchCode(sb.batch_number)}
                                 </Link>
@@ -300,7 +300,7 @@ export function OrderListPage() {
                             type="button"
                             onClick={() => patchMutation.mutate({ id: item.id, payload: { status: 'ordered' } })}
                             disabled={patchMutation.isPending}
-                            className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[42px] rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-amber-300"
+                            className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[42px] rounded-xl bg-malt-800 hover:bg-malt-700 text-xs font-medium text-amber-300"
                           >
                             <Truck className="w-4 h-4" />
                             Mark Ordered
@@ -310,7 +310,7 @@ export function OrderListPage() {
                           <button
                             type="button"
                             onClick={() => openReceiveModal(item)}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[42px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[42px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-malt-950 text-xs font-semibold"
                           >
                             <PackageCheck className="w-4 h-4" />
                             Receive to Inventory
@@ -325,7 +325,7 @@ export function OrderListPage() {
                           type="button"
                           onClick={() => deleteMutation.mutate(item.id)}
                           title="Remove from order list"
-                          className="p-2 min-h-[42px] min-w-[42px] rounded-xl bg-slate-950 hover:bg-red-950/50 border border-slate-800 text-slate-400 hover:text-red-300 flex items-center justify-center"
+                          className="p-2 min-h-[42px] min-w-[42px] rounded-xl bg-malt-950 hover:bg-red-950/50 border border-malt-800 text-malt-400 hover:text-red-300 flex items-center justify-center"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -341,21 +341,21 @@ export function OrderListPage() {
 
       {/* Receive to Inventory Modal */}
       {receivingItem && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-md p-5 space-y-4 shadow-2xl">
+        <div className="fixed inset-0 z-50 bg-malt-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-malt-900 border border-malt-700 rounded-2xl w-full max-w-md p-5 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
-              <h2 className="font-bold text-lg text-slate-100">Receive into Inventory</h2>
+              <h2 className="font-bold text-lg text-malt-100">Receive into Inventory</h2>
               <button
                 type="button"
                 onClick={() => setReceivingItem(null)}
-                className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400"
+                className="p-1.5 rounded-lg hover:bg-malt-800 text-malt-400"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="text-sm text-slate-300">
+            <div className="text-sm text-malt-300">
               <div className="font-semibold text-amber-300">{receivingItem.ingredient_name}</div>
-              <div className="text-xs text-slate-400 mt-0.5">
+              <div className="text-xs text-malt-400 mt-0.5">
                 Supplier: {receivingItem.supplier_name} · Needed:{' '}
                 {formatQuantity(receivingItem.quantity_to_order, receivingItem.unit_kind, receivingItem.category, prefs)}
               </div>
@@ -363,7 +363,7 @@ export function OrderListPage() {
 
             <div className="space-y-3">
               <div>
-                <label className="block text-xs uppercase text-slate-400 mb-1">
+                <label className="block text-xs uppercase text-malt-400 mb-1">
                   Quantity Received ({receiveUnitLabel(receivingItem)})
                 </label>
                 <input
@@ -372,12 +372,12 @@ export function OrderListPage() {
                   min="0"
                   value={receiveAmountInput}
                   onChange={(e) => setReceiveAmountInput(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-slate-100"
+                  className="w-full px-3 py-2.5 rounded-xl bg-malt-950 border border-malt-700 text-sm text-malt-100"
                 />
               </div>
               {!receivingItem.inventory_item_id && (
                 <div>
-                  <label className="block text-xs uppercase text-slate-400 mb-1">
+                  <label className="block text-xs uppercase text-malt-400 mb-1">
                     Storage Location (creates new Inventory SKU)
                   </label>
                   <input
@@ -385,18 +385,18 @@ export function OrderListPage() {
                     value={receiveLocation}
                     onChange={(e) => setReceiveLocation(e.target.value)}
                     placeholder="e.g. Grain Bin #2, Hop Freezer"
-                    className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-slate-100"
+                    className="w-full px-3 py-2.5 rounded-xl bg-malt-950 border border-malt-700 text-sm text-malt-100"
                   />
                 </div>
               )}
               <div>
-                <label className="block text-xs uppercase text-slate-400 mb-1">Notes (optional)</label>
+                <label className="block text-xs uppercase text-malt-400 mb-1">Notes (optional)</label>
                 <input
                   type="text"
                   value={receiveNotes}
                   onChange={(e) => setReceiveNotes(e.target.value)}
                   placeholder="Order #, lot code, etc."
-                  className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-slate-100"
+                  className="w-full px-3 py-2.5 rounded-xl bg-malt-950 border border-malt-700 text-sm text-malt-100"
                 />
               </div>
             </div>
@@ -405,7 +405,7 @@ export function OrderListPage() {
               <button
                 type="button"
                 onClick={() => setReceivingItem(null)}
-                className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm"
+                className="px-4 py-2.5 rounded-xl bg-malt-800 hover:bg-malt-700 text-sm"
               >
                 Cancel
               </button>
@@ -413,7 +413,7 @@ export function OrderListPage() {
                 type="button"
                 onClick={handleConfirmReceive}
                 disabled={receiveMutation.isPending}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-semibold"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-malt-950 text-sm font-semibold"
               >
                 <PackageCheck className="w-4 h-4" />
                 {receiveMutation.isPending ? 'Receiving…' : 'Confirm & Add to Stock'}

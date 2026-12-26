@@ -23,12 +23,17 @@ from carson.importers.brewfather import (
     fetch_brewfather_recipes_api,
     parse_uploaded_recipe_file,
 )
+from carson.importers.morebeer_pdf import (
+    fetch_morebeer_pdf_url,
+    parse_morebeer_pdf_bytes,
+)
 from carson.schemas import (
     AhaImportRequest,
     BrewfatherSyncRequest,
     ImportPreviewItem,
     LibraryRecipeIn,
     LibraryRecipeOut,
+    MoreBeerPdfImportRequest,
     PromoteRecipeRequest,
     RecipeCalculationResult,
     RecipeOut,
@@ -275,13 +280,48 @@ async def import_aha_recipe(req: AhaImportRequest) -> ImportPreviewItem:
     )
 
 
+@router.post("/import/morebeer-pdf", response_model=ImportPreviewItem)
+async def import_morebeer_pdf_recipe(req: MoreBeerPdfImportRequest) -> ImportPreviewItem:
+    url = (req.url or "").strip()
+    if not url:
+        raise HTTPException(status_code=400, detail="Provide a MoreBeer recipe PDF URL.")
+
+    try:
+        parsed = await fetch_morebeer_pdf_url(url)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not import MoreBeer PDF: {exc}") from exc
+
+    summary = _calc_summary(parsed.recipe)
+    warnings = list(parsed.warnings)
+    warnings.extend(reconcile_published_specs(summary, parsed.published_specs, source_label="MoreBeer"))
+
+    with get_db() as conn:
+        dup_id = _find_duplicate(conn, parsed.recipe)
+
+    return ImportPreviewItem(
+        recipe=parsed.recipe,
+        summary=summary,
+        warnings=warnings,
+        duplicate_library_id=dup_id,
+        published_specs=parsed.published_specs,
+        yeast_alternatives=parsed.yeast_alternatives,
+        fermentation_alternatives=parsed.fermentation_alternatives,
+        paywall_detected=False,
+    )
+
+
 @router.post("/import/file")
 async def import_recipe_file(file: UploadFile = File(...), commit: bool = Query(default=False)) -> dict[str, Any]:
     raw = await file.read()
     filename = file.filename or "recipe.json"
     aha_detail = None
+    morebeer_detail = None
     try:
-        if filename.lower().endswith((".html", ".htm")):
+        if filename.lower().endswith(".pdf"):
+            morebeer_detail = parse_morebeer_pdf_bytes(raw, source_url="", filename=filename)
+            parsed = [morebeer_detail.recipe]
+            per_warnings = [list(morebeer_detail.warnings)]
+        elif filename.lower().endswith((".html", ".htm")):
             aha_detail = parse_aha_html_detailed(raw.decode("utf-8", errors="replace"), source_url="")
             parsed = [aha_detail.recipe]
             per_warnings = [list(aha_detail.warnings)]
@@ -306,9 +346,11 @@ async def import_recipe_file(file: UploadFile = File(...), commit: bool = Query(
         for idx, (rec, w) in enumerate(zip(parsed, per_warnings)):
             summary = _calc_summary(rec)
             item_warnings = list(w)
-            pub_specs = aha_detail.published_specs if (aha_detail and idx == 0) else None
+            detail_obj = morebeer_detail or aha_detail
+            pub_specs = detail_obj.published_specs if (detail_obj and idx == 0) else None
+            source_lbl = "MoreBeer" if morebeer_detail else "AHA"
             if pub_specs and not (aha_detail and aha_detail.paywall_detected):
-                item_warnings.extend(reconcile_published_specs(summary, pub_specs))
+                item_warnings.extend(reconcile_published_specs(summary, pub_specs, source_label=source_lbl))
             previews.append(
                 ImportPreviewItem(
                     recipe=rec,
@@ -316,8 +358,8 @@ async def import_recipe_file(file: UploadFile = File(...), commit: bool = Query(
                     warnings=item_warnings,
                     duplicate_library_id=_find_duplicate(conn, rec),
                     published_specs=pub_specs,
-                    yeast_alternatives=aha_detail.yeast_alternatives if (aha_detail and idx == 0) else [],
-                    fermentation_alternatives=aha_detail.fermentation_alternatives if (aha_detail and idx == 0) else {},
+                    yeast_alternatives=detail_obj.yeast_alternatives if (detail_obj and idx == 0) else [],
+                    fermentation_alternatives=detail_obj.fermentation_alternatives if (detail_obj and idx == 0) else {},
                     paywall_detected=aha_detail.paywall_detected if (aha_detail and idx == 0) else False,
                 ).model_dump()
             )
@@ -327,11 +369,12 @@ async def import_recipe_file(file: UploadFile = File(...), commit: bool = Query(
 @router.post("/{library_id}/convert-preview", response_model=RecipeConversionPreview)
 async def convert_library_recipe_preview(
     library_id: str,
-    skip_vendor_search: bool = Query(default=False),
+    skip_vendor_search: bool = Query(default=True),
 ) -> RecipeConversionPreview:
     """
-    Use Antigravity (agy) to convert each Library recipe ingredient into an Inventory item,
-    or recommend a close inventory substitute + live MoreBeer/Williams/Great Fermentations product links.
+    Use Antigravity (agy) to convert each Library recipe ingredient into an Inventory item.
+    Defaults to inventory-first (skip_vendor_search=True, zero live vendor requests);
+    pass skip_vendor_search=false to also run live vendor searches during conversion.
     """
     with get_db() as conn:
         lib = conn.execute("SELECT * FROM library_recipes WHERE id = ?", (library_id,)).fetchone()

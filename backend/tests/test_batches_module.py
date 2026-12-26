@@ -540,3 +540,157 @@ def test_stage3_complete_brewday_and_fermenter_reassignment(client: TestClient) 
     v_after = {v["id"]: v["status"] for v in client.get("/api/v1/vessels").json()}
     assert v_after[fv1["id"]] == "available"
     assert v_after[fv2["id"]] == "in_use"
+
+
+def test_prep_ingredient_substitution_commit_undo_and_revert(client: TestClient) -> None:
+    """Verify Prep / Pull Sheet inventory substitution for missing/short ingredients, atomic deduction, undo, and revert."""
+    ids = _seed_inventory_and_recipes(client)
+    now = utc_now()
+    crystal60_id = new_id()
+    centennial_id = new_id()
+
+    with get_db() as conn:
+        conn.execute(
+            """
+            INSERT INTO inventory_items (
+                id, name, normalized_name, category, quantity, unit_kind,
+                color_lovibond, location_text, created_at, updated_at
+            ) VALUES (?, ?, ?, 'fermentable', 2000.0, 'mass_g', 60.0, 'Specialty Rack', ?, ?)
+            """,
+            (crystal60_id, "Briess Caramel 60L", normalize_ingredient_name("Briess Caramel 60L"), now, now),
+        )
+        conn.execute(
+            """
+            INSERT INTO inventory_items (
+                id, name, normalized_name, category, quantity, unit_kind,
+                alpha_acid_pct, location_text, created_at, updated_at
+            ) VALUES (?, ?, ?, 'hop', 300.0, 'mass_g', 10.0, 'Hop Freezer B', ?, ?)
+            """,
+            (centennial_id, "Centennial Pellets", normalize_ingredient_name("Centennial Pellets"), now, now),
+        )
+
+    # Create batch from Recipe 1 (has unmatched Crystal 40L and short Citra Pellets + unmatched Simcoe if present)
+    created = client.post(
+        "/api/v1/batches",
+        json={"recipe_id": ids["r1_id"], "scheduled_brew_date": "2026-12-30"},
+    )
+    assert created.status_code == 201, created.text
+    batch = created.json()
+    batch_id = batch["id"]
+    assert batch["status"] == "scheduled"
+
+    crystal_ing = next(i for i in batch["ingredients"] if i["recipe_ingredient_name"] == "Crystal 40L")
+    assert crystal_ing["allocation_status"] == "unmatched"
+    assert crystal_ing["inventory_item_id"] is None
+
+    # Guard: category mismatch -> 400
+    bad_cat = client.patch(
+        f"/api/v1/batches/{batch_id}/ingredients/{crystal_ing['id']}/substitute",
+        json={"inventory_item_id": centennial_id},
+    )
+    assert bad_cat.status_code == 400
+
+    # Substitute missing Crystal 40L with Briess Caramel 60L
+    sub_grain = client.patch(
+        f"/api/v1/batches/{batch_id}/ingredients/{crystal_ing['id']}/substitute",
+        json={"inventory_item_id": crystal60_id},
+    )
+    assert sub_grain.status_code == 200, sub_grain.text
+    updated = sub_grain.json()
+    c_after = next(i for i in updated["ingredients"] if i["id"] == crystal_ing["id"])
+    assert c_after["allocation_status"] == "substituted"
+    assert c_after["inventory_item_id"] == crystal60_id
+    assert c_after["inventory_item_name"] == "Briess Caramel 60L"
+    assert c_after["recipe_ingredient_name"] == "Crystal 40L"
+    assert c_after["color_lovibond"] == 60.0
+    assert c_after["location_snapshot"] == "Specialty Rack"
+    assert c_after["shortage_quantity"] == 0.0
+    assert c_after["inventory_on_hand"] == 2000.0
+
+    # Inventory reserved_quantity reflects the substitution
+    inv_c60 = client.get(f"/api/v1/inventory/{crystal60_id}").json()
+    assert inv_c60["reserved_quantity"] == 500.0
+
+    # Substitute every hop in batch with Centennial Pellets (using AA%-adjusted weight on Citra)
+    for hop_ing in [i for i in updated["ingredients"] if i["category"] == "hop"]:
+        adj_qty = 120.0 if hop_ing["recipe_ingredient_name"] == "Citra Pellets" else hop_ing["required_quantity"]
+        sub_hop = client.patch(
+            f"/api/v1/batches/{batch_id}/ingredients/{hop_ing['id']}/substitute",
+            json={"inventory_item_id": centennial_id, "actual_pulled_quantity": adj_qty},
+        )
+        assert sub_hop.status_code == 200, sub_hop.text
+        updated = sub_hop.json()
+
+    # All ingredients are now covered by stock -> batch auto-upgrades to ready_to_prep!
+    assert updated["status"] == "ready_to_prep"
+    citra_after = next(i for i in updated["ingredients"] if i["recipe_ingredient_name"] == "Citra Pellets")
+    assert citra_after["allocation_status"] == "substituted"
+    assert citra_after["inventory_item_name"] == "Centennial Pellets"
+    assert citra_after["alpha_acid_pct"] == 10.0
+    assert citra_after["actual_pulled_quantity"] == 120.0
+    assert citra_after["location_snapshot"] == "Hop Freezer B"
+
+    # Pull substituted Crystal 40L (now Briess Caramel 60L) and Citra (now Centennial 120g) and commit prep
+    for ing_id in (crystal_ing["id"], citra_after["id"]):
+        r = client.patch(
+            f"/api/v1/batches/{batch_id}/ingredients/{ing_id}/pull",
+            json={"pulled": True},
+        )
+        assert r.status_code == 200, r.text
+
+    committed = client.post(f"/api/v1/batches/{batch_id}/commit-prep")
+    assert committed.status_code == 200, committed.text
+    assert committed.json()["status"] == "prepped"
+
+    # Deducted from substituted SKUs, original Citra untouched!
+    assert client.get(f"/api/v1/inventory/{crystal60_id}").json()["quantity"] == 1500.0
+    assert client.get(f"/api/v1/inventory/{centennial_id}").json()["quantity"] == 180.0
+    assert client.get(f"/api/v1/inventory/{ids['citra_id']}").json()["quantity"] == 50.0
+
+    # Ledger note references substitution
+    c60_txs = client.get(f"/api/v1/inventory/{crystal60_id}/transactions").json()
+    assert any("sub for Crystal 40L" in t["notes"] for t in c60_txs)
+
+    # Guard: cannot substitute after commit-prep -> 409 Conflict
+    locked = client.patch(
+        f"/api/v1/batches/{batch_id}/ingredients/{crystal_ing['id']}/substitute",
+        json={"inventory_item_id": None},
+    )
+    assert locked.status_code == 409
+
+    # Undo prep -> restores substituted SKUs AND preserves allocation_status == 'substituted'
+    undone = client.post(f"/api/v1/batches/{batch_id}/undo-prep")
+    assert undone.status_code == 200, undone.text
+    assert client.get(f"/api/v1/inventory/{crystal60_id}").json()["quantity"] == 2000.0
+    assert client.get(f"/api/v1/inventory/{centennial_id}").json()["quantity"] == 300.0
+    c_undone = next(i for i in undone.json()["ingredients"] if i["id"] == crystal_ing["id"])
+    assert c_undone["allocation_status"] == "substituted"
+    assert c_undone["inventory_item_id"] == crystal60_id
+
+    # Revert Crystal 40L substitution -> returns to unmatched & batch returns to scheduled
+    reverted = client.patch(
+        f"/api/v1/batches/{batch_id}/ingredients/{crystal_ing['id']}/substitute",
+        json={"inventory_item_id": None},
+    )
+    assert reverted.status_code == 200, reverted.text
+    rev_batch = reverted.json()
+    assert rev_batch["status"] == "scheduled"
+    c_rev = next(i for i in rev_batch["ingredients"] if i["id"] == crystal_ing["id"])
+    assert c_rev["allocation_status"] == "unmatched"
+    assert c_rev["inventory_item_id"] is None
+    assert c_rev["color_lovibond"] == 40.0
+    assert c_rev["location_snapshot"] == ""
+    assert c_rev["pulled"] is False
+    assert c_rev["actual_pulled_quantity"] is None
+
+    # Revert Citra substitution -> re-links back to original Citra Pellets with shortage status & 12.0% AA
+    rev_citra = client.patch(
+        f"/api/v1/batches/{batch_id}/ingredients/{citra_after['id']}/substitute",
+        json={"inventory_item_id": None},
+    )
+    assert rev_citra.status_code == 200, rev_citra.text
+    citra_rev = next(i for i in rev_citra.json()["ingredients"] if i["id"] == citra_after["id"])
+    assert citra_rev["inventory_item_id"] == ids["citra_id"]
+    assert citra_rev["allocation_status"] == "shortage"
+    assert citra_rev["alpha_acid_pct"] == 12.0
+    assert citra_rev["actual_pulled_quantity"] is None

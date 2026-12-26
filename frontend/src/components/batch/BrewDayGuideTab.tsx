@@ -168,12 +168,12 @@ export function BrewDayGuideTab({ batch, prefs, onGoToFerm, onNotify }: Props) {
   return (
     <div className="space-y-5">
       {/* Header Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900 border border-slate-800 rounded-2xl px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-malt-900 border border-malt-800 rounded-2xl px-4 py-3">
         <div className="flex items-center gap-2 text-sm font-semibold text-amber-300">
           <Flame className="w-4 h-4" />
           Brew Day Instructions & Brew Log
         </div>
-        <span className="text-xs text-slate-400">
+        <span className="text-xs text-malt-400">
           Tap instruction steps to track visual progress alongside your kitchen timer
         </span>
       </div>
@@ -181,20 +181,20 @@ export function BrewDayGuideTab({ batch, prefs, onGoToFerm, onNotify }: Props) {
       {/* Two-Column Desktop Layout: Water & Mash (Left) + Ordered Boil/Hop Schedule & Pitch Handoff (Right) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* LEFT: Calculated Water & Mash Plan */}
-        <section className="lg:col-span-6 bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+        <section className="lg:col-span-6 bg-malt-900 border border-malt-800 rounded-2xl p-5 space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="font-semibold text-slate-100 flex items-center gap-2">
+            <h2 className="font-semibold text-malt-100 flex items-center gap-2">
               <Droplets className="w-4 h-4 text-sky-400" />
               Water & Mash Instructions
             </h2>
-            <span className="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
+            <span className="text-xs px-2 py-0.5 rounded-full bg-malt-800 text-malt-300">
               {plan.no_sparge ? 'Full Volume / No-Sparge' : 'Mash + Sparge'}
             </span>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
-              <div className="text-[11px] uppercase text-slate-400">Strike Water</div>
+            <div className="bg-malt-950/70 border border-malt-800 rounded-xl p-3">
+              <div className="text-[11px] uppercase text-malt-400">Strike Water</div>
               <div className="text-xl font-bold font-mono text-sky-300 mt-0.5">
                 {formatVolume(plan.strike_water_ml, prefs)}
               </div>
@@ -202,8 +202,8 @@ export function BrewDayGuideTab({ batch, prefs, onGoToFerm, onNotify }: Props) {
                 Heat to {formatTemp(plan.strike_water_temp_c, prefs)}
               </div>
             </div>
-            <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
-              <div className="text-[11px] uppercase text-slate-400">Sparge Water</div>
+            <div className="bg-malt-950/70 border border-malt-800 rounded-xl p-3">
+              <div className="text-[11px] uppercase text-malt-400">Sparge Water</div>
               <div className="text-xl font-bold font-mono text-sky-300 mt-0.5">
                 {plan.sparge_water_ml > 0 ? formatVolume(plan.sparge_water_ml, prefs) : '0 (No Sparge)'}
               </div>
@@ -213,19 +213,19 @@ export function BrewDayGuideTab({ batch, prefs, onGoToFerm, onNotify }: Props) {
                 </div>
               )}
             </div>
-            <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
-              <div className="text-[11px] uppercase text-slate-400">Pre-Boil Target</div>
-              <div className="text-lg font-bold font-mono text-slate-100 mt-0.5">
+            <div className="bg-malt-950/70 border border-malt-800 rounded-xl p-3">
+              <div className="text-[11px] uppercase text-malt-400">Pre-Boil Target</div>
+              <div className="text-lg font-bold font-mono text-malt-100 mt-0.5">
                 {formatVolume(plan.pre_boil_volume_ml, prefs)}
               </div>
-              <div className="text-xs text-slate-400 font-mono">SG {plan.pre_boil_gravity_sg.toFixed(3)}</div>
+              <div className="text-xs text-malt-400 font-mono">SG {plan.pre_boil_gravity_sg.toFixed(3)}</div>
             </div>
-            <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
-              <div className="text-[11px] uppercase text-slate-400">Into Fermenter</div>
-              <div className="text-lg font-bold font-mono text-slate-100 mt-0.5">
+            <div className="bg-malt-950/70 border border-malt-800 rounded-xl p-3">
+              <div className="text-[11px] uppercase text-malt-400">Into Fermenter</div>
+              <div className="text-lg font-bold font-mono text-malt-100 mt-0.5">
                 {formatVolume(plan.fermenter_volume_ml, prefs)}
               </div>
-              <div className="text-xs text-slate-400 font-mono">
+              <div className="text-xs text-malt-400 font-mono">
                 Total Water: {formatVolume(plan.total_water_ml, prefs)} · Grain:{' '}
                 {formatMass(plan.total_grain_mass_g, 'fermentable', prefs)}
               </div>
@@ -234,7 +234,7 @@ export function BrewDayGuideTab({ batch, prefs, onGoToFerm, onNotify }: Props) {
 
           {/* Mash Steps Checklist */}
           <div className="space-y-2">
-            <div className="text-xs uppercase tracking-wider text-slate-400 font-medium">Mash Steps</div>
+            <div className="text-xs uppercase tracking-wider text-malt-400 font-medium">Mash Steps</div>
             {plan.mash_steps.map((ms, idx) => {
               const key = `mash-${idx}`;
               const done = Boolean(checkedSteps[key]);
@@ -246,20 +246,20 @@ export function BrewDayGuideTab({ batch, prefs, onGoToFerm, onNotify }: Props) {
                   className={`w-full text-left px-3.5 py-3 min-h-[52px] rounded-xl border flex items-center gap-3 transition-colors ${
                     done
                       ? 'bg-emerald-950/25 border-emerald-500/30 opacity-70'
-                      : 'bg-slate-950/70 border-slate-800 hover:border-amber-500/40'
+                      : 'bg-malt-950/70 border-malt-800 hover:border-amber-500/40'
                   }`}
                 >
                   <div
                     className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 ${
                       done
-                        ? 'bg-emerald-500 border-emerald-400 text-slate-950'
-                        : 'bg-slate-900 border-slate-700 text-transparent'
+                        ? 'bg-emerald-500 border-emerald-400 text-malt-950'
+                        : 'bg-malt-900 border-malt-700 text-transparent'
                     }`}
                   >
                     <Check className="w-4 h-4 stroke-[3]" />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <div className={`font-medium text-sm ${done ? 'line-through text-slate-400' : 'text-slate-100'}`}>
+                    <div className={`font-medium text-sm ${done ? 'line-through text-malt-400' : 'text-malt-100'}`}>
                       {ms.name}
                       {ms.is_mash_out && (
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 ml-2">
@@ -267,7 +267,7 @@ export function BrewDayGuideTab({ batch, prefs, onGoToFerm, onNotify }: Props) {
                         </span>
                       )}
                     </div>
-                    <div className="text-xs text-slate-400 font-mono">
+                    <div className="text-xs text-malt-400 font-mono">
                       Hold {formatTemp(ms.target_temp_c, prefs)} for {ms.duration_min} min
                     </div>
                   </div>
@@ -279,14 +279,14 @@ export function BrewDayGuideTab({ batch, prefs, onGoToFerm, onNotify }: Props) {
 
         {/* RIGHT: Ordered Boil, Hop & Misc Instructions + Chill/Pitch Handoff */}
         <div className="lg:col-span-6 space-y-5">
-          <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+          <section className="bg-malt-900 border border-malt-800 rounded-2xl p-5 space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="font-semibold text-slate-100">Boil, Hop & Misc Schedule ({plan.boil_time_min} min)</h2>
-              <span className="text-xs text-slate-400 font-mono">Target OG {batch.target_og?.toFixed(3) ?? '—'}</span>
+              <h2 className="font-semibold text-malt-100">Boil, Hop & Misc Schedule ({plan.boil_time_min} min)</h2>
+              <span className="text-xs text-malt-400 font-mono">Target OG {batch.target_og?.toFixed(3) ?? '—'}</span>
             </div>
 
             {plan.boil_timeline.length === 0 ? (
-              <div className="text-sm text-slate-400 py-4 text-center">No kettle additions in recipe.</div>
+              <div className="text-sm text-malt-400 py-4 text-center">No kettle additions in recipe.</div>
             ) : (
               <div className="space-y-2">
                 {plan.boil_timeline.map((step, idx) => {
@@ -308,14 +308,14 @@ export function BrewDayGuideTab({ batch, prefs, onGoToFerm, onNotify }: Props) {
                       className={`w-full text-left p-3 min-h-[52px] rounded-xl border flex items-center gap-3 transition-colors ${
                         done
                           ? 'bg-emerald-950/25 border-emerald-500/30 opacity-70'
-                          : 'bg-slate-950/70 border-slate-800 hover:border-amber-500/40'
+                          : 'bg-malt-950/70 border-malt-800 hover:border-amber-500/40'
                       }`}
                     >
                       <div
                         className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 ${
                           done
-                            ? 'bg-emerald-500 border-emerald-400 text-slate-950'
-                            : 'bg-slate-900 border-slate-700 text-transparent'
+                            ? 'bg-emerald-500 border-emerald-400 text-malt-950'
+                            : 'bg-malt-900 border-malt-700 text-transparent'
                         }`}
                       >
                         <Check className="w-4 h-4 stroke-[3]" />
@@ -324,11 +324,11 @@ export function BrewDayGuideTab({ batch, prefs, onGoToFerm, onNotify }: Props) {
                         {stageLabel}
                       </span>
                       <div className="min-w-0 flex-1">
-                        <div className={`font-medium text-sm ${done ? 'line-through text-slate-400' : 'text-slate-100'}`}>
+                        <div className={`font-medium text-sm ${done ? 'line-through text-malt-400' : 'text-malt-100'}`}>
                           {step.ingredient_name}
                         </div>
-                        <div className="text-xs text-slate-400 flex flex-wrap gap-2">
-                          <span className="font-mono text-slate-200">
+                        <div className="text-xs text-malt-400 flex flex-wrap gap-2">
+                          <span className="font-mono text-malt-200">
                             {formatQuantity(step.amount, step.unit_kind, step.category, prefs)}
                           </span>
                           {step.alpha_acid_pct != null && <span>{step.alpha_acid_pct.toFixed(1)}% AA</span>}
@@ -343,18 +343,18 @@ export function BrewDayGuideTab({ batch, prefs, onGoToFerm, onNotify }: Props) {
           </section>
 
           {/* Chill, Pitch & Fermentation Target Handoff */}
-          <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
-            <h2 className="font-semibold text-slate-100">Chill, Pitch & Fermentation Targets</h2>
+          <section className="bg-malt-900 border border-malt-800 rounded-2xl p-5 space-y-3">
+            <h2 className="font-semibold text-malt-100">Chill, Pitch & Fermentation Targets</h2>
             <div className="grid grid-cols-2 gap-3 text-sm">
-              <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
-                <div className="text-[11px] uppercase text-slate-400">Target Pitch Temp</div>
+              <div className="bg-malt-950/70 border border-malt-800 rounded-xl p-3">
+                <div className="text-[11px] uppercase text-malt-400">Target Pitch Temp</div>
                 <div className="text-lg font-bold font-mono text-purple-300 mt-0.5">
                   {formatTemp(plan.pitch_temp_c, prefs)}
                 </div>
               </div>
-              <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
-                <div className="text-[11px] uppercase text-slate-400">Yeast to Pitch</div>
-                <div className="text-sm font-semibold text-slate-100 mt-0.5">
+              <div className="bg-malt-950/70 border border-malt-800 rounded-xl p-3">
+                <div className="text-[11px] uppercase text-malt-400">Yeast to Pitch</div>
+                <div className="text-sm font-semibold text-malt-100 mt-0.5">
                   {plan.yeast_pitch.length > 0
                     ? plan.yeast_pitch.map((y) => `${y.name} (${y.amount_count} pkg)`).join(', ')
                     : 'Not specified'}
@@ -363,13 +363,13 @@ export function BrewDayGuideTab({ batch, prefs, onGoToFerm, onNotify }: Props) {
             </div>
 
             {plan.fermentation_schedule.length > 0 && (
-              <div className="text-xs text-slate-300 space-y-1">
-                <div className="text-[11px] uppercase text-slate-500">Target Fermentation Schedule</div>
+              <div className="text-xs text-malt-300 space-y-1">
+                <div className="text-[11px] uppercase text-malt-500">Target Fermentation Schedule</div>
                 <div className="flex flex-wrap gap-2">
                   {plan.fermentation_schedule.map((fs, i) => (
                     <span
                       key={i}
-                      className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 font-mono"
+                      className="px-2.5 py-1 rounded-lg bg-malt-950 border border-malt-800 font-mono"
                     >
                       {fs.name}: {formatTemp(fs.target_temp_c, prefs)} · {fs.duration_days}d
                     </span>
@@ -382,14 +382,14 @@ export function BrewDayGuideTab({ batch, prefs, onGoToFerm, onNotify }: Props) {
       </div>
 
       {/* PRIMARY BREW DAY LOG CARD (v1.6: Brew Date, Actual OG, Fermenter Assignment) */}
-      <section className="bg-slate-900 border border-amber-500/45 rounded-2xl p-5 space-y-4">
+      <section className="bg-malt-900 border border-amber-500/45 rounded-2xl p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <h2 className="font-bold text-lg text-slate-100 flex items-center gap-2">
+            <h2 className="font-bold text-lg text-malt-100 flex items-center gap-2">
               <Thermometer className="w-5 h-5 text-amber-400" />
               Log Brew Day
             </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <p className="text-xs text-malt-400 mt-0.5">
               Record the actual Brew Date, Actual OG, and Fermenter assignment. Saving with a Fermenter atomically
               marks it In Use and starts Fermentation tracking.
             </p>
@@ -409,7 +409,7 @@ export function BrewDayGuideTab({ batch, prefs, onGoToFerm, onNotify }: Props) {
         {/* 3 Primary Inputs: Brew Date, Actual OG, Fermenter */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
-            <label className="block text-xs uppercase tracking-wider text-slate-300 font-semibold mb-1.5 flex items-center gap-1.5">
+            <label className="block text-xs uppercase tracking-wider text-malt-300 font-semibold mb-1.5 flex items-center gap-1.5">
               <Calendar className="w-3.5 h-3.5 text-amber-400" />
               Brew Date
             </label>
@@ -417,15 +417,15 @@ export function BrewDayGuideTab({ batch, prefs, onGoToFerm, onNotify }: Props) {
               type="date"
               value={brewDate}
               onChange={(e) => setBrewDate(e.target.value)}
-              className="w-full px-3.5 py-3 min-h-[48px] rounded-xl bg-slate-950 border border-slate-700 text-sm text-slate-100 focus:outline-none focus:border-amber-500"
+              className="w-full px-3.5 py-3 min-h-[48px] rounded-xl bg-malt-950 border border-malt-700 text-sm text-malt-100 focus:outline-none focus:border-amber-500"
             />
             {batch.scheduled_brew_date && batch.scheduled_brew_date !== brewDate && (
-              <div className="text-[11px] text-slate-500 mt-1">Planned: {batch.scheduled_brew_date}</div>
+              <div className="text-[11px] text-malt-500 mt-1">Planned: {batch.scheduled_brew_date}</div>
             )}
           </div>
 
           <div>
-            <label className="block text-xs uppercase tracking-wider text-slate-300 font-semibold mb-1.5">
+            <label className="block text-xs uppercase tracking-wider text-malt-300 font-semibold mb-1.5">
               Actual OG (SG){' '}
               <span className="font-mono font-normal text-amber-400">
                 Target {batch.target_og?.toFixed(3) ?? '—'}
@@ -440,18 +440,18 @@ export function BrewDayGuideTab({ batch, prefs, onGoToFerm, onNotify }: Props) {
               placeholder={batch.target_og?.toFixed(3) ?? '1.055'}
               value={actualOg}
               onChange={(e) => setActualOg(e.target.value)}
-              className="w-full px-3.5 py-3 min-h-[48px] rounded-xl bg-slate-950 border border-slate-700 text-base font-mono text-slate-100 focus:outline-none focus:border-amber-500"
+              className="w-full px-3.5 py-3 min-h-[48px] rounded-xl bg-malt-950 border border-malt-700 text-base font-mono text-malt-100 focus:outline-none focus:border-amber-500"
             />
           </div>
 
           <div>
-            <label className="block text-xs uppercase tracking-wider text-slate-300 font-semibold mb-1.5">
+            <label className="block text-xs uppercase tracking-wider text-malt-300 font-semibold mb-1.5">
               Fermenter Assignment
             </label>
             <select
               value={fermenterId}
               onChange={(e) => setFermenterId(e.target.value)}
-              className="w-full px-3.5 py-3 min-h-[48px] rounded-xl bg-slate-950 border border-slate-700 text-sm text-slate-100 focus:outline-none focus:border-amber-500"
+              className="w-full px-3.5 py-3 min-h-[48px] rounded-xl bg-malt-950 border border-malt-700 text-sm text-malt-100 focus:outline-none focus:border-amber-500"
             >
               <option value="">Select fermenter…</option>
               {fermenters.map((fv) => {
@@ -469,11 +469,11 @@ export function BrewDayGuideTab({ batch, prefs, onGoToFerm, onNotify }: Props) {
         </div>
 
         {/* Collapsible Optional Secondary Actuals & Notes */}
-        <div className="border-t border-slate-800 pt-3">
+        <div className="border-t border-malt-800 pt-3">
           <button
             type="button"
             onClick={() => setShowOptional((v) => !v)}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-slate-200 py-1"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-malt-400 hover:text-malt-200 py-1"
           >
             {showOptional ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
             Optional Additional Actuals & Brew Day Notes (Pre-Boil SG, Volume, Mash Temp/pH)
@@ -483,7 +483,7 @@ export function BrewDayGuideTab({ batch, prefs, onGoToFerm, onNotify }: Props) {
             <div className="mt-3 space-y-3">
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
                 <div>
-                  <label className="block text-xs text-slate-400 mb-1">Pre-Boil SG</label>
+                  <label className="block text-xs text-malt-400 mb-1">Pre-Boil SG</label>
                   <input
                     type="number"
                     inputMode="decimal"
@@ -491,44 +491,44 @@ export function BrewDayGuideTab({ batch, prefs, onGoToFerm, onNotify }: Props) {
                     placeholder={plan.pre_boil_gravity_sg.toFixed(3)}
                     value={preboilSg}
                     onChange={(e) => setPreboilSg(e.target.value)}
-                    className="w-full px-3 py-2.5 min-h-[44px] rounded-xl bg-slate-950 border border-slate-700 text-sm font-mono text-slate-100"
+                    className="w-full px-3 py-2.5 min-h-[44px] rounded-xl bg-malt-950 border border-malt-700 text-sm font-mono text-malt-100"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-slate-400 mb-1">Pre-Boil Vol ({volUnit})</label>
+                  <label className="block text-xs text-malt-400 mb-1">Pre-Boil Vol ({volUnit})</label>
                   <input
                     type="number"
                     inputMode="decimal"
                     step="0.1"
                     value={preboilVol}
                     onChange={(e) => setPreboilVol(e.target.value)}
-                    className="w-full px-3 py-2.5 min-h-[44px] rounded-xl bg-slate-950 border border-slate-700 text-sm font-mono text-slate-100"
+                    className="w-full px-3 py-2.5 min-h-[44px] rounded-xl bg-malt-950 border border-malt-700 text-sm font-mono text-malt-100"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-slate-400 mb-1">Ferm Vol ({volUnit})</label>
+                  <label className="block text-xs text-malt-400 mb-1">Ferm Vol ({volUnit})</label>
                   <input
                     type="number"
                     inputMode="decimal"
                     step="0.1"
                     value={fermVol}
                     onChange={(e) => setFermVol(e.target.value)}
-                    className="w-full px-3 py-2.5 min-h-[44px] rounded-xl bg-slate-950 border border-slate-700 text-sm font-mono text-slate-100"
+                    className="w-full px-3 py-2.5 min-h-[44px] rounded-xl bg-malt-950 border border-malt-700 text-sm font-mono text-malt-100"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-slate-400 mb-1">Mash Temp ({tempUnit})</label>
+                  <label className="block text-xs text-malt-400 mb-1">Mash Temp ({tempUnit})</label>
                   <input
                     type="number"
                     inputMode="decimal"
                     step="0.1"
                     value={mashTemp}
                     onChange={(e) => setMashTemp(e.target.value)}
-                    className="w-full px-3 py-2.5 min-h-[44px] rounded-xl bg-slate-950 border border-slate-700 text-sm font-mono text-slate-100"
+                    className="w-full px-3 py-2.5 min-h-[44px] rounded-xl bg-malt-950 border border-malt-700 text-sm font-mono text-malt-100"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-slate-400 mb-1">Mash pH</label>
+                  <label className="block text-xs text-malt-400 mb-1">Mash pH</label>
                   <input
                     type="number"
                     inputMode="decimal"
@@ -536,18 +536,18 @@ export function BrewDayGuideTab({ batch, prefs, onGoToFerm, onNotify }: Props) {
                     placeholder="5.35"
                     value={mashPh}
                     onChange={(e) => setMashPh(e.target.value)}
-                    className="w-full px-3 py-2.5 min-h-[44px] rounded-xl bg-slate-950 border border-slate-700 text-sm font-mono text-slate-100"
+                    className="w-full px-3 py-2.5 min-h-[44px] rounded-xl bg-malt-950 border border-malt-700 text-sm font-mono text-malt-100"
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-xs text-slate-400 mb-1">Brew Day Notes</label>
+                <label className="block text-xs text-malt-400 mb-1">Brew Day Notes</label>
                 <textarea
                   rows={3}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Water additions, clarity, efficiency notes, mash observations..."
-                  className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-slate-100"
+                  className="w-full px-3 py-2.5 rounded-xl bg-malt-950 border border-malt-700 text-sm text-malt-100"
                 />
               </div>
             </div>
@@ -560,7 +560,7 @@ export function BrewDayGuideTab({ batch, prefs, onGoToFerm, onNotify }: Props) {
             type="button"
             onClick={() => saveDraftMutation.mutate()}
             disabled={saveDraftMutation.isPending || completeBrewDayMutation.isPending}
-            className="inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[48px] rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 text-sm font-medium"
+            className="inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[48px] rounded-xl bg-malt-800 hover:bg-malt-700 text-malt-100 text-sm font-medium"
           >
             <Save className="w-4 h-4" />
             {saveDraftMutation.isPending ? 'Saving Draft…' : 'Save Draft Only'}
@@ -569,7 +569,7 @@ export function BrewDayGuideTab({ batch, prefs, onGoToFerm, onNotify }: Props) {
             type="button"
             onClick={() => completeBrewDayMutation.mutate()}
             disabled={!fermenterId || completeBrewDayMutation.isPending}
-            className="inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[48px] rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 font-bold text-sm"
+            className="inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[48px] rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-malt-950 font-bold text-sm"
           >
             <CheckCircle2 className="w-5 h-5" />
             {completeBrewDayMutation.isPending

@@ -150,13 +150,13 @@ def _clean_display_name(name: str) -> str:
 def _unit_to_mass_g(qty: float, unit: str) -> float | None:
     u = unit.lower().rstrip(".")
     if u in ("lb", "lbs", "pound", "pounds"):
-        return round(lb_to_g(qty), 2)
+        return round(lb_to_g(qty), 6)
     if u in ("oz", "ounce", "ounces"):
-        return round(oz_to_g(qty), 2)
+        return round(oz_to_g(qty), 6)
     if u in ("kg", "kilogram", "kilograms"):
-        return round(kg_to_g(qty), 2)
+        return round(kg_to_g(qty), 6)
     if u in ("g", "gram", "grams"):
-        return round(qty, 2)
+        return round(qty, 6)
     return None
 
 
@@ -935,26 +935,27 @@ def _parse_published_specs_from_lines(lines: list[str]) -> tuple[PublishedRecipe
 def reconcile_published_specs(
     summary: RecipeCalculationResult,
     published: PublishedRecipeSpecs | None,
+    source_label: str = "AHA",
 ) -> list[str]:
-    """Compare Carson's calculated stats against AHA's published specs and return divergence warnings."""
+    """Compare Carson's calculated stats against published specs and return divergence warnings."""
     if not published:
         return []
     notes: list[str] = []
     if published.og is not None and abs(summary.og - published.og) > 0.006:
         notes.append(
-            f"Calculated OG ({summary.og:.3f}) differs from AHA published OG ({published.og:.3f}) — verify fermentable weights or efficiency."
+            f"Calculated OG ({summary.og:.3f}) differs from {source_label} published OG ({published.og:.3f}) — verify fermentable weights or efficiency."
         )
     if published.ibu is not None and abs(summary.ibu - published.ibu) > 8.0:
         notes.append(
-            f"Calculated IBU ({summary.ibu:.1f}) differs from AHA published IBU ({published.ibu:.1f}) — verify hop alpha acids and boil times."
+            f"Calculated IBU ({summary.ibu:.1f}) differs from {source_label} published IBU ({published.ibu:.1f}) — verify hop alpha acids and boil times."
         )
     if published.srm is not None and abs(summary.color_srm - published.srm) > 3.0:
         notes.append(
-            f"Calculated SRM ({summary.color_srm:.1f}) differs from AHA published SRM ({published.srm:.1f}) — verify grain Lovibond ratings."
+            f"Calculated SRM ({summary.color_srm:.1f}) differs from {source_label} published SRM ({published.srm:.1f}) — verify grain Lovibond ratings."
         )
     if published.abv_pct is not None and abs(summary.abv_pct - published.abv_pct) > 0.6:
         notes.append(
-            f"Calculated ABV ({summary.abv_pct:.1f}%) differs from AHA published ABV ({published.abv_pct:.1f}%) — verify yeast attenuation."
+            f"Calculated ABV ({summary.abv_pct:.1f}%) differs from {source_label} published ABV ({published.abv_pct:.1f}%) — verify yeast attenuation."
         )
     return notes
 

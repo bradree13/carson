@@ -133,7 +133,7 @@ export function RecipeEditorPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <button
           onClick={() => navigate(isNew ? '/recipes' : `/recipes/${id}`)}
-          className="inline-flex items-center gap-1.5 text-sm text-slate-400 hover:text-white"
+          className="inline-flex items-center gap-1.5 text-sm text-malt-400 hover:text-white"
         >
           <ArrowLeft className="w-4 h-4" /> {isNew ? 'Back to My Recipes' : 'Back to Recipe Detail'}
         </button>
@@ -149,7 +149,7 @@ export function RecipeEditorPage() {
           <button
             onClick={() => saveMut.mutate()}
             disabled={saveMut.isPending || !name.trim()}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-malt-950 font-semibold text-sm"
           >
             <Save className="w-4 h-4" /> {saveMut.isPending ? 'Saving…' : 'Save Recipe'}
           </button>
@@ -157,20 +157,20 @@ export function RecipeEditorPage() {
       </div>
 
       {/* Live Calculated Specs Bar */}
-      <div className="bg-slate-900 border border-amber-500/30 rounded-2xl p-4 space-y-3">
+      <div className="bg-malt-900 border border-amber-500/30 rounded-2xl p-4 space-y-3">
         <div className="flex items-center gap-3">
           <SrmSwatch srm={calc?.color_srm} size="lg" />
           <div className="grid grid-cols-3 sm:grid-cols-6 gap-3 flex-1 font-mono text-sm">
-            <div><div className="text-[10px] text-slate-400 font-sans">OG</div><div className="font-bold">{calc ? calc.og.toFixed(3) : '—'}</div></div>
-            <div><div className="text-[10px] text-slate-400 font-sans">FG</div><div className="font-bold">{calc ? calc.fg.toFixed(3) : '—'}</div></div>
-            <div><div className="text-[10px] text-slate-400 font-sans">ABV</div><div className="font-bold text-amber-300">{calc ? `${calc.abv_pct.toFixed(2)}%` : '—'}</div></div>
-            <div><div className="text-[10px] text-slate-400 font-sans">IBU</div><div className="font-bold text-emerald-300">{calc ? calc.ibu.toFixed(1) : '—'}</div></div>
-            <div><div className="text-[10px] text-slate-400 font-sans">SRM</div><div className="font-bold">{calc ? calc.color_srm.toFixed(1) : '—'}</div></div>
-            <div><div className="text-[10px] text-slate-400 font-sans">BU:GU</div><div className="font-bold">{calc ? calc.bu_gu_ratio.toFixed(2) : '—'}</div></div>
+            <div><div className="text-[10px] text-malt-400 font-sans">OG</div><div className="font-bold">{calc ? calc.og.toFixed(3) : '—'}</div></div>
+            <div><div className="text-[10px] text-malt-400 font-sans">FG</div><div className="font-bold">{calc ? calc.fg.toFixed(3) : '—'}</div></div>
+            <div><div className="text-[10px] text-malt-400 font-sans">ABV</div><div className="font-bold text-amber-300">{calc ? `${calc.abv_pct.toFixed(2)}%` : '—'}</div></div>
+            <div><div className="text-[10px] text-malt-400 font-sans">IBU</div><div className="font-bold text-emerald-300">{calc ? calc.ibu.toFixed(1) : '—'}</div></div>
+            <div><div className="text-[10px] text-malt-400 font-sans">SRM</div><div className="font-bold">{calc ? calc.color_srm.toFixed(1) : '—'}</div></div>
+            <div><div className="text-[10px] text-malt-400 font-sans">BU:GU</div><div className="font-bold">{calc ? calc.bu_gu_ratio.toFixed(2) : '—'}</div></div>
           </div>
         </div>
         {calc?.strike_water_ml != null && (
-          <div className="pt-2.5 border-t border-slate-800 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-300 font-mono">
+          <div className="pt-2.5 border-t border-malt-800 flex flex-wrap gap-x-5 gap-y-1 text-xs text-malt-300 font-mono">
             <span>Strike: <strong>{formatVolume(calc.strike_water_ml, prefs)}</strong> @ <strong>{calc.strike_water_temp_c != null ? formatTemp(calc.strike_water_temp_c, prefs) : '—'}</strong></span>
             <span>Sparge: <strong>{formatVolume(calc.sparge_water_ml ?? 0, prefs)}</strong></span>
             <span>Pre-Boil: <strong>{formatVolume(calc.pre_boil_volume_ml ?? 0, prefs)}</strong> ({calc.pre_boil_gravity.toFixed(3)})</span>
@@ -179,17 +179,17 @@ export function RecipeEditorPage() {
       </div>
 
       {/* Metadata */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+      <div className="bg-malt-900 border border-malt-800 rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
           <div>
-            <label className="block text-xs text-slate-400 mb-1">Recipe Name</label>
-            <input value={name} onChange={(e) => setName(e.target.value)} className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl" />
+            <label className="block text-xs text-malt-400 mb-1">Recipe Name</label>
+            <input value={name} onChange={(e) => setName(e.target.value)} className="w-full px-3 py-2 bg-malt-950 border border-malt-800 rounded-xl" />
           </div>
           <div>
-            <label className="block text-xs text-slate-400 mb-1">BJCP Style</label>
-            <input value={styleName} onChange={(e) => setStyleName(e.target.value)} className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl" />
+            <label className="block text-xs text-malt-400 mb-1">BJCP Style</label>
+            <input value={styleName} onChange={(e) => setStyleName(e.target.value)} className="w-full px-3 py-2 bg-malt-950 border border-malt-800 rounded-xl" />
           </div>
           <div>
-            <label className="block text-xs text-slate-400 mb-1">Equipment Profile</label>
+            <label className="block text-xs text-malt-400 mb-1">Equipment Profile</label>
             <select
               value={equipmentId}
               onChange={(e) => {
@@ -199,14 +199,14 @@ export function RecipeEditorPage() {
                   setEfficiencyPct(eq.brewhouse_efficiency_pct);
                 }
               }}
-              className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl"
+              className="w-full px-3 py-2 bg-malt-950 border border-malt-800 rounded-xl"
             >
               {equipmentList.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
             </select>
           </div>
           <div>
-            <label className="block text-xs text-slate-400 mb-1">Status</label>
-            <select value={status} onChange={(e) => setStatus(e.target.value as any)} className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl">
+            <label className="block text-xs text-malt-400 mb-1">Status</label>
+            <select value={status} onChange={(e) => setStatus(e.target.value as any)} className="w-full px-3 py-2 bg-malt-950 border border-malt-800 rounded-xl">
               <option value="active">Active</option>
               <option value="house_regular">House Regular</option>
               <option value="seasonal">Seasonal</option>
@@ -215,7 +215,7 @@ export function RecipeEditorPage() {
           </div>
           <div className="grid grid-cols-3 gap-2 sm:col-span-2">
             <div>
-              <label className="block text-xs text-slate-400 mb-1">Batch ({prefs.unit_system === 'metric' ? 'L' : 'gal'})</label>
+              <label className="block text-xs text-malt-400 mb-1">Batch ({prefs.unit_system === 'metric' ? 'L' : 'gal'})</label>
               <input
                 type="number"
                 step="0.25"
@@ -224,22 +224,22 @@ export function RecipeEditorPage() {
                   const v = parseFloat(e.target.value) || 5;
                   setBatchSizeMl(prefs.unit_system === 'metric' ? v * 1000 : galToMl(v));
                 }}
-                className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl font-mono"
+                className="w-full px-3 py-2 bg-malt-950 border border-malt-800 rounded-xl font-mono"
               />
             </div>
             <div>
-              <label className="block text-xs text-slate-400 mb-1">Efficiency (%)</label>
-              <input type="number" step="1" value={efficiencyPct} onChange={(e) => setEfficiencyPct(parseFloat(e.target.value) || 75)} className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl font-mono" />
+              <label className="block text-xs text-malt-400 mb-1">Efficiency (%)</label>
+              <input type="number" step="1" value={efficiencyPct} onChange={(e) => setEfficiencyPct(parseFloat(e.target.value) || 75)} className="w-full px-3 py-2 bg-malt-950 border border-malt-800 rounded-xl font-mono" />
             </div>
             <div>
-              <label className="block text-xs text-slate-400 mb-1">Boil (min)</label>
-              <input type="number" step="5" value={boilTimeMin} onChange={(e) => setBoilTimeMin(parseInt(e.target.value) || 60)} className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl font-mono" />
+              <label className="block text-xs text-malt-400 mb-1">Boil (min)</label>
+              <input type="number" step="5" value={boilTimeMin} onChange={(e) => setBoilTimeMin(parseInt(e.target.value) || 60)} className="w-full px-3 py-2 bg-malt-950 border border-malt-800 rounded-xl font-mono" />
             </div>
           </div>
       </div>
 
       {/* Fermentables */}
-      <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+      <section className="bg-malt-900 border border-malt-800 rounded-2xl p-4 space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="font-semibold">Fermentables (Lovibond °L)</h2>
           <button
@@ -249,14 +249,14 @@ export function RecipeEditorPage() {
                 fermentables: [...spec.fermentables, { name: '', amount_g: lbToG(1), color_lovibond: 2.0, potential_sg: 1.036, type: 'grain' }],
               })
             }
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold"
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-malt-800 hover:bg-malt-700 text-xs font-semibold"
           >
             <Plus className="w-3.5 h-3.5" /> Add Malt
           </button>
         </div>
         <div className="space-y-2">
           {spec.fermentables.length > 0 && (
-            <div className="grid grid-cols-12 gap-2 px-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+            <div className="grid grid-cols-12 gap-2 px-1 text-[11px] font-semibold uppercase tracking-wide text-malt-400">
               <span className="col-span-5">Grain / Malt</span>
               <span className="col-span-3">Amount ({prefs.unit_system === 'metric' ? 'kg' : 'lb'})</span>
               <span className="col-span-3">Color (°L)</span>
@@ -273,7 +273,7 @@ export function RecipeEditorPage() {
                   setSpec({ ...spec, fermentables: arr });
                 }}
                 placeholder="Malt name"
-                className="col-span-5 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm"
+                className="col-span-5 px-3 py-2 bg-malt-950 border border-malt-800 rounded-xl text-sm"
               />
               <input
                 type="number"
@@ -286,7 +286,7 @@ export function RecipeEditorPage() {
                   setSpec({ ...spec, fermentables: arr });
                 }}
                 title={prefs.unit_system === 'metric' ? 'kg' : 'lb'}
-                className="col-span-3 px-2.5 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm font-mono"
+                className="col-span-3 px-2.5 py-2 bg-malt-950 border border-malt-800 rounded-xl text-sm font-mono"
               />
               <input
                 type="number"
@@ -298,11 +298,11 @@ export function RecipeEditorPage() {
                   setSpec({ ...spec, fermentables: arr });
                 }}
                 title="Lovibond °L"
-                className="col-span-3 px-2.5 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm font-mono"
+                className="col-span-3 px-2.5 py-2 bg-malt-950 border border-malt-800 rounded-xl text-sm font-mono"
               />
               <button
                 onClick={() => setSpec({ ...spec, fermentables: spec.fermentables.filter((_, i) => i !== idx) })}
-                className="col-span-1 p-2 text-slate-500 hover:text-rose-400"
+                className="col-span-1 p-2 text-malt-500 hover:text-rose-400"
               >
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -312,7 +312,7 @@ export function RecipeEditorPage() {
       </section>
 
       {/* Hops */}
-      <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+      <section className="bg-malt-900 border border-malt-800 rounded-2xl p-4 space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="font-semibold">Hop Schedule</h2>
           <button
@@ -322,14 +322,14 @@ export function RecipeEditorPage() {
                 hops: [...spec.hops, { name: '', amount_g: ozToG(1), alpha_acid_pct: 6.0, form: 'pellet', use: 'boil', time_min: 15 }],
               })
             }
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold"
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-malt-800 hover:bg-malt-700 text-xs font-semibold"
           >
             <Plus className="w-3.5 h-3.5" /> Add Hop
           </button>
         </div>
         <div className="space-y-2">
           {spec.hops.length > 0 && (
-            <div className="grid grid-cols-12 gap-2 px-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+            <div className="grid grid-cols-12 gap-2 px-1 text-[11px] font-semibold uppercase tracking-wide text-malt-400">
               <span className="col-span-4">Hop Variety</span>
               <span className="col-span-2">Amount ({prefs.unit_system === 'metric' || prefs.hop_unit === 'g' ? 'g' : 'oz'})</span>
               <span className="col-span-2">AA %</span>
@@ -348,7 +348,7 @@ export function RecipeEditorPage() {
                   setSpec({ ...spec, hops: arr });
                 }}
                 placeholder="Hop variety"
-                className="col-span-4 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm"
+                className="col-span-4 px-3 py-2 bg-malt-950 border border-malt-800 rounded-xl text-sm"
               />
               <input
                 type="number"
@@ -361,7 +361,7 @@ export function RecipeEditorPage() {
                   setSpec({ ...spec, hops: arr });
                 }}
                 title={prefs.hop_unit === 'g' ? 'g' : 'oz'}
-                className="col-span-2 px-2 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm font-mono"
+                className="col-span-2 px-2 py-2 bg-malt-950 border border-malt-800 rounded-xl text-sm font-mono"
               />
               <input
                 type="number"
@@ -373,7 +373,7 @@ export function RecipeEditorPage() {
                   setSpec({ ...spec, hops: arr });
                 }}
                 title="AA%"
-                className="col-span-2 px-2 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm font-mono"
+                className="col-span-2 px-2 py-2 bg-malt-950 border border-malt-800 rounded-xl text-sm font-mono"
               />
               <select
                 value={h.use}
@@ -382,7 +382,7 @@ export function RecipeEditorPage() {
                   arr[idx] = { ...h, use: e.target.value };
                   setSpec({ ...spec, hops: arr });
                 }}
-                className="col-span-2 px-2 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs"
+                className="col-span-2 px-2 py-2 bg-malt-950 border border-malt-800 rounded-xl text-xs"
               >
                 <option value="first_wort">FWH</option>
                 <option value="boil">Boil</option>
@@ -399,11 +399,11 @@ export function RecipeEditorPage() {
                   setSpec({ ...spec, hops: arr });
                 }}
                 title="Minutes"
-                className="col-span-1 px-1.5 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs font-mono"
+                className="col-span-1 px-1.5 py-2 bg-malt-950 border border-malt-800 rounded-xl text-xs font-mono"
               />
               <button
                 onClick={() => setSpec({ ...spec, hops: spec.hops.filter((_, i) => i !== idx) })}
-                className="col-span-1 p-2 text-slate-500 hover:text-rose-400"
+                className="col-span-1 p-2 text-malt-500 hover:text-rose-400"
               >
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -414,20 +414,20 @@ export function RecipeEditorPage() {
 
       {/* Yeast & Mash/Fermentation */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+        <section className="bg-malt-900 border border-malt-800 rounded-2xl p-4 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="font-semibold">Yeast</h2>
             <button
               onClick={() =>
                 setSpec({ ...spec, yeasts: [...spec.yeasts, { name: '', amount_count: 1, form: 'dry', attenuation_pct: 75 }] })
               }
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-800 text-xs font-semibold"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-malt-800 text-xs font-semibold"
             >
               <Plus className="w-3.5 h-3.5" /> Add Yeast
             </button>
           </div>
           {spec.yeasts.length > 0 && (
-            <div className="grid grid-cols-12 gap-2 px-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+            <div className="grid grid-cols-12 gap-2 px-1 text-[11px] font-semibold uppercase tracking-wide text-malt-400">
               <span className="col-span-6">Yeast Strain</span>
               <span className="col-span-2">Pkg</span>
               <span className="col-span-3">Attenuation (%)</span>
@@ -444,7 +444,7 @@ export function RecipeEditorPage() {
                   setSpec({ ...spec, yeasts: arr });
                 }}
                 placeholder="Yeast name"
-                className="col-span-6 px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm"
+                className="col-span-6 px-3 py-2 bg-malt-950 border border-malt-800 rounded-xl text-sm"
               />
               <input
                 type="number"
@@ -456,7 +456,7 @@ export function RecipeEditorPage() {
                   setSpec({ ...spec, yeasts: arr });
                 }}
                 title="Packages"
-                className="col-span-2 px-2 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm font-mono"
+                className="col-span-2 px-2 py-2 bg-malt-950 border border-malt-800 rounded-xl text-sm font-mono"
               />
               <input
                 type="number"
@@ -467,19 +467,19 @@ export function RecipeEditorPage() {
                   setSpec({ ...spec, yeasts: arr });
                 }}
                 title="Attenuation %"
-                className="col-span-3 px-2 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm font-mono"
+                className="col-span-3 px-2 py-2 bg-malt-950 border border-malt-800 rounded-xl text-sm font-mono"
               />
-              <button onClick={() => setSpec({ ...spec, yeasts: spec.yeasts.filter((_, i) => i !== idx) })} className="col-span-1 text-slate-500 hover:text-rose-400">
+              <button onClick={() => setSpec({ ...spec, yeasts: spec.yeasts.filter((_, i) => i !== idx) })} className="col-span-1 text-malt-500 hover:text-rose-400">
                 <Trash2 className="w-4 h-4" />
               </button>
             </div>
           ))}
         </section>
 
-        <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+        <section className="bg-malt-900 border border-malt-800 rounded-2xl p-4 space-y-3">
           <h2 className="font-semibold">Mash & Fermentation Targets</h2>
           {spec.mash_steps.length > 0 && (
-            <div className="grid grid-cols-3 gap-2 px-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+            <div className="grid grid-cols-3 gap-2 px-1 text-[11px] font-semibold uppercase tracking-wide text-malt-400">
               <span>Step Name</span>
               <span>Temp ({prefs.unit_system === 'metric' ? '°C' : '°F'})</span>
               <span>Time (min)</span>
@@ -494,7 +494,7 @@ export function RecipeEditorPage() {
                   arr[idx] = { ...m, name: e.target.value };
                   setSpec({ ...spec, mash_steps: arr });
                 }}
-                className="px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl"
+                className="px-3 py-2 bg-malt-950 border border-malt-800 rounded-xl"
               />
               <input
                 type="number"
@@ -506,7 +506,7 @@ export function RecipeEditorPage() {
                   arr[idx] = { ...m, target_temp_c: prefs.unit_system === 'metric' ? v : fToC(v) };
                   setSpec({ ...spec, mash_steps: arr });
                 }}
-                className="px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl font-mono"
+                className="px-3 py-2 bg-malt-950 border border-malt-800 rounded-xl font-mono"
               />
               <input
                 type="number"
@@ -516,7 +516,7 @@ export function RecipeEditorPage() {
                   arr[idx] = { ...m, duration_min: parseInt(e.target.value) || 60 };
                   setSpec({ ...spec, mash_steps: arr });
                 }}
-                className="px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl font-mono"
+                className="px-3 py-2 bg-malt-950 border border-malt-800 rounded-xl font-mono"
               />
             </div>
           ))}
@@ -525,7 +525,7 @@ export function RecipeEditorPage() {
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Brewing notes…"
-            className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm"
+            className="w-full px-3 py-2 bg-malt-950 border border-malt-800 rounded-xl text-sm"
           />
         </section>
       </div>

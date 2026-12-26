@@ -1,7 +1,15 @@
 from __future__ import annotations
 
+import asyncio
+from unittest.mock import AsyncMock, patch
+
+import httpx
+import pytest
+
 from carson.importers.suppliers import (
+    VendorRateLimitedError,
     canonicalize_product_url,
+    fetch_supplier_product,
     parse_morebeer_shopify_json,
 )
 
@@ -90,3 +98,23 @@ def test_parse_morebeer_yeast():
     assert res.alcohol_tolerance_min_abv == 9.0
     assert res.alcohol_tolerance_max_abv == 11.0
     assert res.ferm_temp_min_c is not None and 17.0 < res.ferm_temp_min_c < 18.5
+
+
+def test_fetch_supplier_product_stops_immediately_on_429():
+    url = "https://morebeer.com/products/peated-malt-simpsons"
+    resp_429 = httpx.Response(
+        429,
+        text="local_rate_limited",
+        headers={"retry-after": "60"},
+        request=httpx.Request("GET", f"{url}.json"),
+    )
+    mock_get = AsyncMock(return_value=resp_429)
+
+    with patch("carson.importers.suppliers.httpx.AsyncClient.get", new=mock_get):
+        with pytest.raises(VendorRateLimitedError) as exc_info:
+            asyncio.run(fetch_supplier_product(url))
+
+    assert "HTTP 429" in str(exc_info.value)
+    assert "Manual Entry" in str(exc_info.value)
+    # Must NOT fire a second fallback request to HTML after .json already returned 429
+    assert mock_get.await_count == 1

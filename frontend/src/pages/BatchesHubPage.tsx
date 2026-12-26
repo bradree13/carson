@@ -97,14 +97,14 @@ export function BatchesHubPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Batches</h1>
-          <p className="text-sm text-slate-400">
+          <p className="text-sm text-malt-400">
             5-Stage Brew Lifecycle: Schedule → Prep → Brew Day → Fermentation → Serving
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Link
             to="/batches/orders"
-            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl bg-slate-800 hover:bg-slate-700 text-sm font-medium"
+            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl bg-malt-800 hover:bg-malt-700 text-sm font-medium"
           >
             <ShoppingCart className="w-4 h-4 text-amber-400" />
             Order List
@@ -116,7 +116,7 @@ export function BatchesHubPage() {
           </Link>
           <Link
             to="/batches/schedule"
-            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-semibold"
+            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl bg-amber-500 hover:bg-amber-400 text-malt-950 text-sm font-semibold"
           >
             <Plus className="w-4 h-4" />
             Plan Brew Schedule
@@ -133,34 +133,34 @@ export function BatchesHubPage() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Link
           to="/batches/schedule"
-          className="bg-slate-900 border border-slate-800 hover:border-amber-500/40 rounded-2xl p-4 transition-colors"
+          className="bg-malt-900 border border-malt-800 hover:border-amber-500/40 rounded-2xl p-4 transition-colors"
         >
-          <div className="text-xs uppercase tracking-wider text-slate-400">Scheduled</div>
+          <div className="text-xs uppercase tracking-wider text-malt-400">Scheduled</div>
           <div className="mt-1.5 flex items-baseline justify-between">
             <span className="text-2xl font-bold">{counts.scheduled}</span>
             {schedule && schedule.shortage_count > 0 ? (
               <span className="text-xs font-semibold text-red-400">{schedule.shortage_count} shortages</span>
             ) : (
-              <CalendarClock className="w-4 h-4 text-slate-500" />
+              <CalendarClock className="w-4 h-4 text-malt-500" />
             )}
           </div>
         </Link>
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-          <div className="text-xs uppercase tracking-wider text-slate-400">Prep / Brew Day</div>
+        <div className="bg-malt-900 border border-malt-800 rounded-2xl p-4">
+          <div className="text-xs uppercase tracking-wider text-malt-400">Prep / Brew Day</div>
           <div className="mt-1.5 flex items-baseline justify-between">
             <span className="text-2xl font-bold text-amber-300">{counts.prepBrew}</span>
             <Flame className="w-4 h-4 text-amber-400/80" />
           </div>
         </div>
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-          <div className="text-xs uppercase tracking-wider text-slate-400">Fermenting</div>
+        <div className="bg-malt-900 border border-malt-800 rounded-2xl p-4">
+          <div className="text-xs uppercase tracking-wider text-malt-400">Fermenting</div>
           <div className="mt-1.5 flex items-baseline justify-between">
             <span className="text-2xl font-bold text-purple-300">{counts.fermenting}</span>
             <Thermometer className="w-4 h-4 text-purple-400/80" />
           </div>
         </div>
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-          <div className="text-xs uppercase tracking-wider text-slate-400">On Tap / Serving</div>
+        <div className="bg-malt-900 border border-malt-800 rounded-2xl p-4">
+          <div className="text-xs uppercase tracking-wider text-malt-400">On Tap / Serving</div>
           <div className="mt-1.5 flex items-baseline justify-between">
             <span className="text-2xl font-bold text-sky-300">{counts.serving}</span>
             <Beer className="w-4 h-4 text-sky-400/80" />
@@ -179,7 +179,7 @@ export function BatchesHubPage() {
               className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors border ${
                 statusFilter === f.value
                   ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
-                  : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-slate-100'
+                  : 'bg-malt-900 text-malt-400 border-malt-800 hover:text-malt-100'
               }`}
             >
               {f.label}
@@ -187,32 +187,32 @@ export function BatchesHubPage() {
           ))}
         </div>
         <div className="relative w-full md:w-64">
-          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-malt-500 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search batch or BTB-#..."
-            className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-sm focus:outline-none focus:border-amber-500/50"
+            className="w-full pl-9 pr-3 py-2 rounded-xl bg-malt-900 border border-malt-800 text-sm focus:outline-none focus:border-amber-500/50"
           />
         </div>
       </div>
 
       {/* Batch List */}
       {isLoading ? (
-        <div className="text-center py-12 text-slate-400">Loading batches…</div>
+        <div className="text-center py-12 text-malt-400">Loading batches…</div>
       ) : filtered.length === 0 ? (
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center space-y-3">
-          <div className="text-slate-300 font-medium">
+        <div className="bg-malt-900 border border-malt-800 rounded-2xl p-8 text-center space-y-3">
+          <div className="text-malt-300 font-medium">
             {batches.length === 0 ? 'No batches planned yet.' : 'No batches match the selected filter.'}
           </div>
-          <p className="text-sm text-slate-400 max-w-md mx-auto">
+          <p className="text-sm text-malt-400 max-w-md mx-auto">
             Start in the <strong>Brew Schedule</strong> to queue multiple recipes from My Recipes, check live inventory
             shortages, and generate supplier order lists.
           </p>
           <Link
             to="/batches/schedule"
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-semibold"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-malt-950 text-sm font-semibold"
           >
             <CalendarClock className="w-4 h-4" />
             Open Brew Schedule
@@ -229,7 +229,7 @@ export function BatchesHubPage() {
               <Link
                 key={b.id}
                 to={`/batches/${b.id}?tab=${meta.defaultTab}`}
-                className="bg-slate-900 border border-slate-800 hover:border-amber-500/40 rounded-2xl p-4 transition-colors flex flex-col justify-between gap-3"
+                className="bg-malt-900 border border-malt-800 hover:border-amber-500/40 rounded-2xl p-4 transition-colors flex flex-col justify-between gap-3"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-start gap-3 min-w-0">
@@ -243,16 +243,16 @@ export function BatchesHubPage() {
                           {meta.label}
                         </span>
                       </div>
-                      <h3 className="font-semibold text-base text-slate-100 truncate mt-0.5">{b.name}</h3>
-                      <div className="text-xs text-slate-400 truncate">
+                      <h3 className="font-semibold text-base text-malt-100 truncate mt-0.5">{b.name}</h3>
+                      <div className="text-xs text-malt-400 truncate">
                         {b.style_name || 'House Recipe'} · {b.equipment_profile_name || 'Brewhouse'}
                       </div>
                     </div>
                   </div>
-                  <Icon className="w-5 h-5 text-slate-500 shrink-0" />
+                  <Icon className="w-5 h-5 text-malt-500 shrink-0" />
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80 text-xs text-slate-300">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-malt-800/80 text-xs text-malt-300">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono">
                     {b.brewed_at ? (
                       <span>Brewed: {b.brewed_at.slice(0, 10)}</span>
@@ -268,7 +268,7 @@ export function BatchesHubPage() {
                       <span className="text-sky-300 font-semibold">{b.keg_code_snapshot}</span>
                     )}
                     {(b.status === 'scheduled' || b.status === 'ready_to_prep') && b.total_ingredients > 0 && (
-                      <span className="text-slate-400">
+                      <span className="text-malt-400">
                         Pulled {b.pulled_count}/{b.total_ingredients}
                       </span>
                     )}

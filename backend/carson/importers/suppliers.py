@@ -15,6 +15,20 @@ from carson.schemas import ProductVariant, SupplierProductPreview
 
 USER_AGENT = "CarsonBreweryManager/0.1 (+https://github.com/bradree13/carson)"
 
+
+class VendorRateLimitedError(RuntimeError):
+    """Raised when a vendor website returns HTTP 429 or blocks automated scraping."""
+
+    def __init__(self, supplier_name: str, url: str, retry_after: str | None = None):
+        self.supplier_name = supplier_name
+        self.url = url
+        self.retry_after = retry_after
+        retry_hint = f", Retry-After: {retry_after}s" if retry_after else ""
+        super().__init__(
+            f"{supplier_name} rate-limited or blocked automated fetching (HTTP 429{retry_hint}). "
+            "Use Manual Entry to add this link and enter its details directly."
+        )
+
 DEFAULT_APPROVED_VENDORS: list[dict[str, Any]] = [
     {
         "id": None,
@@ -442,27 +456,37 @@ async def fetch_supplier_product(
         if (platform_type == "shopify" or "/products/" in canonical_url) and "/products/" in canonical_url:
             try:
                 json_resp = await client.get(f"{canonical_url}.json")
-                if json_resp.status_code == 200 and "product" in json_resp.json():
-                    datasheet_url = ""
-                    try:
-                        html_resp = await client.get(canonical_url)
-                        if html_resp.status_code == 200:
-                            m_pdf = re.search(r'https?://[^\s"\'<>]+\.pdf[^\s"\'<>]*', html_resp.text, re.I)
-                            if m_pdf:
-                                datasheet_url = m_pdf.group(0)
-                    except Exception:
-                        pass
-                    return parse_shopify_product_json(
+                if json_resp.status_code == 429:
+                    raise VendorRateLimitedError(
+                        supplier_name,
                         canonical_url,
-                        json_resp.json(),
-                        supplier_name=supplier_name,
-                        vendor_id=vendor_id,
-                        datasheet_url=datasheet_url,
+                        json_resp.headers.get("retry-after"),
                     )
+                if json_resp.status_code == 200:
+                    payload = json_resp.json()
+                    if "product" in payload:
+                        body_html = str((payload.get("product") or {}).get("body_html") or "")
+                        m_pdf = re.search(r'https?://[^\s"\'<>]+\.pdf[^\s"\'<>]*', body_html, re.I)
+                        datasheet_url = m_pdf.group(0) if m_pdf else ""
+                        return parse_shopify_product_json(
+                            canonical_url,
+                            payload,
+                            supplier_name=supplier_name,
+                            vendor_id=vendor_id,
+                            datasheet_url=datasheet_url,
+                        )
+            except VendorRateLimitedError:
+                raise
             except Exception:
                 pass
 
         resp = await client.get(canonical_url)
+        if resp.status_code == 429:
+            raise VendorRateLimitedError(
+                supplier_name,
+                canonical_url,
+                resp.headers.get("retry-after"),
+            )
         resp.raise_for_status()
         return parse_generic_product_html(
             canonical_url,

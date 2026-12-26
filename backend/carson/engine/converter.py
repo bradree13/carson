@@ -292,7 +292,7 @@ async def convert_library_recipe_ingredients(
     recipe_spec: dict[str, Any],
     inventory_items: list[dict[str, Any]],
     approved_vendors: Sequence[dict[str, Any]] | None = None,
-    skip_vendor_search: bool = False,
+    skip_vendor_search: bool = True,
 ) -> RecipeConversionPreview:
     """
     Convert a Library recipe's free-text ingredients into Inventory items using Antigravity (agy).
@@ -397,20 +397,35 @@ async def convert_library_recipe_ingredients(
         for k, v in vendor_hits_by_key.items()
     }
 
-    prompt = (
-        "You are Carson's brewing ingredient conversion assistant for Big Trees Brewing.\n"
-        "For EACH ingredient in the Library Recipe, convert it to an item from the user's current Inventory.\n"
-        "Rules:\n"
-        "1. If an exact or equivalent brand/cultivar exists in Inventory, set match_status='exact_inventory' and matched_inventory_id.\n"
-        f"2. If NOT in Inventory, recommend the closest brewing substitute from Inventory in recommended_inventory_id (setting match_status='close_inventory_match'; otherwise 'no_inventory_match') AND select the best product URL from vendor_search_results for recommended_vendor_url, strictly preferring approved vendor priority: {vendor_priority_str}.\n"
-        "3. ONLY use inventory IDs present in current_inventory and ONLY use URLs present in vendor_search_results.\n"
-        "4. For fermentables/grains, match Lovibond color ratings closely and mention the Lovibond (°L) rating for both the recipe grain and the suggested grain in reasoning.\n"
-        "5. Return JSON strictly matching the schema.\n\n"
-        f"Recipe: {recipe_name}\n"
-        f"recipe_ingredients: {json.dumps(flat)}\n"
-        f"current_inventory: {json.dumps(compact_inventory)}\n"
-        f"vendor_search_results: {json.dumps(compact_vendor_hits)}\n"
-    )
+    if skip_vendor_search:
+        prompt = (
+            "You are Carson's brewing ingredient conversion assistant for Big Trees Brewing.\n"
+            "For EACH ingredient in the Library Recipe, convert it to an item from the user's current Inventory.\n"
+            "Rules:\n"
+            "1. If an exact or equivalent brand/cultivar exists in Inventory, set match_status='exact_inventory' and matched_inventory_id.\n"
+            "2. If NOT in Inventory, recommend the closest brewing substitute from Inventory in recommended_inventory_id (setting match_status='close_inventory_match'; otherwise 'no_inventory_match') and set recommended_vendor_url=null.\n"
+            "3. ONLY use inventory IDs present in current_inventory. Do NOT invent vendor URLs.\n"
+            "4. For fermentables/grains, match Lovibond color ratings closely and mention the Lovibond (°L) rating for both the recipe grain and the suggested grain in reasoning.\n"
+            "5. Return JSON strictly matching the schema.\n\n"
+            f"Recipe: {recipe_name}\n"
+            f"recipe_ingredients: {json.dumps(flat)}\n"
+            f"current_inventory: {json.dumps(compact_inventory)}\n"
+        )
+    else:
+        prompt = (
+            "You are Carson's brewing ingredient conversion assistant for Big Trees Brewing.\n"
+            "For EACH ingredient in the Library Recipe, convert it to an item from the user's current Inventory.\n"
+            "Rules:\n"
+            "1. If an exact or equivalent brand/cultivar exists in Inventory, set match_status='exact_inventory' and matched_inventory_id.\n"
+            f"2. If NOT in Inventory, recommend the closest brewing substitute from Inventory in recommended_inventory_id (setting match_status='close_inventory_match'; otherwise 'no_inventory_match') AND select the best product URL from vendor_search_results for recommended_vendor_url, strictly preferring approved vendor priority: {vendor_priority_str}.\n"
+            "3. ONLY use inventory IDs present in current_inventory and ONLY use URLs present in vendor_search_results.\n"
+            "4. For fermentables/grains, match Lovibond color ratings closely and mention the Lovibond (°L) rating for both the recipe grain and the suggested grain in reasoning.\n"
+            "5. Return JSON strictly matching the schema.\n\n"
+            f"Recipe: {recipe_name}\n"
+            f"recipe_ingredients: {json.dumps(flat)}\n"
+            f"current_inventory: {json.dumps(compact_inventory)}\n"
+            f"vendor_search_results: {json.dumps(compact_vendor_hits)}\n"
+        )
 
     agy_result = await _run_antigravity_cli(prompt)
     inv_by_id = {i["id"]: i for i in inventory_items}
@@ -481,7 +496,11 @@ async def convert_library_recipe_ingredients(
             library_recipe_id=library_recipe_id,
             recipe_name=recipe_name,
             conversion_engine="antigravity",
-            engine_note=f"Matched and recommended using Antigravity (agy) + live search across: {vendor_names_label}.",
+            engine_note=(
+                "Matched against your Inventory using Antigravity (agy). Use 'Search Vendors' on any item to look up vendor links on demand."
+                if skip_vendor_search
+                else f"Matched and recommended using Antigravity (agy) + live search across: {vendor_names_label}."
+            ),
             items=merged,
         )
 
@@ -490,6 +509,10 @@ async def convert_library_recipe_ingredients(
         library_recipe_id=library_recipe_id,
         recipe_name=recipe_name,
         conversion_engine="heuristic_fallback",
-        engine_note=f"Used built-in brewing matcher + live search across: {vendor_names_label}.",
+        engine_note=(
+            "Matched against your Inventory using built-in matcher. Use 'Search Vendors' on any item to look up vendor links on demand."
+            if skip_vendor_search
+            else f"Used built-in brewing matcher + live search across: {vendor_names_label}."
+        ),
         items=fallback,
     )

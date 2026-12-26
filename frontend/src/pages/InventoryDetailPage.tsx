@@ -157,7 +157,7 @@ export function InventoryDetailPage() {
   });
 
   if (isLoading || !item) {
-    return <div className="text-slate-400 py-12 text-center">Loading ingredient…</div>;
+    return <div className="text-malt-400 py-12 text-center">Loading ingredient…</div>;
   }
 
   const stepAmount =
@@ -191,7 +191,7 @@ export function InventoryDetailPage() {
       <div className="flex items-center justify-between gap-3">
         <button
           onClick={() => navigate('/inventory')}
-          className="inline-flex items-center gap-1.5 text-sm text-slate-400 hover:text-white"
+          className="inline-flex items-center gap-1.5 text-sm text-malt-400 hover:text-white"
         >
           <ArrowLeft className="w-4 h-4" /> Back to Inventory
         </button>
@@ -199,14 +199,14 @@ export function InventoryDetailPage() {
           <button
             onClick={() => refreshMut.mutate()}
             disabled={refreshMut.isPending}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-amber-300"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-malt-800 hover:bg-malt-700 text-xs font-medium text-amber-300"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${refreshMut.isPending ? 'animate-spin' : ''}`} />
             Refresh Specs
           </button>
           <button
             onClick={() => setShowQr(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-malt-950 font-semibold text-xs"
           >
             <QrCode className="w-4 h-4" /> Print 1.5" QR
           </button>
@@ -220,15 +220,15 @@ export function InventoryDetailPage() {
       )}
 
       {/* Website-Authoritative Characteristics */}
-      <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+      <section className="bg-malt-900 border border-malt-800 rounded-2xl p-5 space-y-3">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <div className="text-xs text-slate-400 flex items-center gap-1.5 uppercase font-semibold">
+            <div className="text-xs text-malt-400 flex items-center gap-1.5 uppercase font-semibold">
               <Lock className="w-3.5 h-3.5 text-amber-400" /> {item.category} · {item.supplier_name}
             </div>
             <h1 className="text-xl font-bold mt-1">{item.name}</h1>
             {item.manufacturer_brand && (
-              <div className="text-xs text-slate-400">
+              <div className="text-xs text-malt-400">
                 Brand: {item.manufacturer_brand} {item.supplier_sku ? `· SKU ${item.supplier_sku}` : ''}
               </div>
             )}
@@ -252,7 +252,7 @@ export function InventoryDetailPage() {
             </span>
           )}
           {item.potential_sg != null && (
-            <span className="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-200">Potential: {item.potential_sg}</span>
+            <span className="px-2.5 py-1 rounded-lg bg-malt-800 text-malt-200">Potential: {item.potential_sg}</span>
           )}
           {item.alpha_acid_pct != null && (
             <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300">
@@ -262,12 +262,12 @@ export function InventoryDetailPage() {
             </span>
           )}
           {item.beta_acid_min_pct != null && (
-            <span className="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-200">
+            <span className="px-2.5 py-1 rounded-lg bg-malt-800 text-malt-200">
               Beta: {item.beta_acid_min_pct}–{item.beta_acid_max_pct}%
             </span>
           )}
           {item.total_oils_ml_100g && (
-            <span className="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-200">Oils: {item.total_oils_ml_100g} mL/100g</span>
+            <span className="px-2.5 py-1 rounded-lg bg-malt-800 text-malt-200">Oils: {item.total_oils_ml_100g} mL/100g</span>
           )}
           {item.attenuation_pct != null && (
             <span className="px-2.5 py-1 rounded-lg bg-sky-500/15 text-sky-300">
@@ -280,33 +280,33 @@ export function InventoryDetailPage() {
             </span>
           )}
           {item.ferm_temp_min_c != null && item.ferm_temp_max_c != null && (
-            <span className="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-200">
+            <span className="px-2.5 py-1 rounded-lg bg-malt-800 text-malt-200">
               Temp: {formatTemp(item.ferm_temp_min_c, prefs)}–{formatTemp(item.ferm_temp_max_c, prefs)}
             </span>
           )}
         </div>
 
         {item.similar_varieties.length > 0 && (
-          <div className="text-xs text-slate-300">
+          <div className="text-xs text-malt-300">
             <strong>Similar Varieties:</strong> {item.similar_varieties.join(', ')}
           </div>
         )}
-        {item.flavor_notes && <p className="text-xs text-slate-400 leading-relaxed">{item.flavor_notes}</p>}
+        {item.flavor_notes && <p className="text-xs text-malt-400 leading-relaxed">{item.flavor_notes}</p>}
       </section>
 
       {/* Quick Mobile Stock Adjust + Editable Quantity & Freeform Storage Location */}
-      <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+      <section className="bg-malt-900 border border-malt-800 rounded-2xl p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 className="font-semibold">Stock & Storage Location</h2>
-            <div className="text-xs text-slate-400 inline-flex items-center gap-1 mt-0.5">
+            <div className="text-xs text-malt-400 inline-flex items-center gap-1 mt-0.5">
               <MapPin className="w-3.5 h-3.5" /> {item.location_text || 'No location set'}
             </div>
           </div>
-          <div className="flex items-center gap-2 bg-slate-950 border border-slate-800 rounded-xl p-1 self-start">
+          <div className="flex items-center gap-2 bg-malt-950 border border-malt-800 rounded-xl p-1 self-start">
             <button
               onClick={() => adjustMut.mutate(-stepAmount)}
-              className="w-11 h-11 rounded-lg bg-slate-900 hover:bg-slate-800 flex items-center justify-center"
+              className="w-11 h-11 rounded-lg bg-malt-900 hover:bg-malt-800 flex items-center justify-center"
             >
               <Minus className="w-4 h-4" />
             </button>
@@ -315,29 +315,29 @@ export function InventoryDetailPage() {
             </div>
             <button
               onClick={() => adjustMut.mutate(stepAmount)}
-              className="w-11 h-11 rounded-lg bg-slate-900 hover:bg-slate-800 flex items-center justify-center"
+              className="w-11 h-11 rounded-lg bg-malt-900 hover:bg-malt-800 flex items-center justify-center"
             >
               <Plus className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        <div className="pt-3 border-t border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+        <div className="pt-3 border-t border-malt-800 grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
           <div>
-            <label className="block text-xs text-slate-400 mb-1">Ingredient Name</label>
+            <label className="block text-xs text-malt-400 mb-1">Ingredient Name</label>
             <input
               value={editName}
               onChange={(e) => setEditName(e.target.value)}
               placeholder="Ingredient name"
-              className="w-full px-3 py-2.5 bg-slate-950 border border-slate-700 rounded-xl"
+              className="w-full px-3 py-2.5 bg-malt-950 border border-malt-700 rounded-xl"
             />
           </div>
           <div>
-            <label className="block text-xs text-slate-400 mb-1">Ingredient Type</label>
+            <label className="block text-xs text-malt-400 mb-1">Ingredient Type</label>
             <select
               value={editCategory}
               onChange={(e) => handleCategoryChange(e.target.value as IngredientCategory)}
-              className="w-full px-3 py-2.5 bg-slate-950 border border-slate-700 rounded-xl"
+              className="w-full px-3 py-2.5 bg-malt-950 border border-malt-700 rounded-xl"
             >
               <option value="fermentable">Fermentables</option>
               <option value="hop">Hops</option>
@@ -349,64 +349,64 @@ export function InventoryDetailPage() {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
           <div>
-            <label className="block text-xs text-slate-400 mb-1">Exact Quantity ({qtyUnitLabel})</label>
+            <label className="block text-xs text-malt-400 mb-1">Exact Quantity ({qtyUnitLabel})</label>
             <input
               type="number"
               step="any"
               min="0"
               value={displayQty}
               onChange={(e) => setDisplayQty(e.target.value)}
-              className="w-full px-3 py-2.5 bg-slate-950 border border-slate-700 rounded-xl font-mono"
+              className="w-full px-3 py-2.5 bg-malt-950 border border-malt-700 rounded-xl font-mono"
             />
           </div>
           <div>
-            <label className="block text-xs text-slate-400 mb-1">Storage Location (freeform string)</label>
+            <label className="block text-xs text-malt-400 mb-1">Storage Location (freeform string)</label>
             <input
               value={locationText}
               onChange={(e) => setLocationText(e.target.value)}
               placeholder="e.g. Grain Bin #1, Freezer Top Shelf"
-              className="w-full px-3 py-2.5 bg-slate-950 border border-slate-700 rounded-xl"
+              className="w-full px-3 py-2.5 bg-malt-950 border border-malt-700 rounded-xl"
             />
           </div>
         </div>
 
         <div>
-          <label className="block text-xs text-slate-400 mb-1">Notes</label>
+          <label className="block text-xs text-malt-400 mb-1">Notes</label>
           <textarea
             rows={2}
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs"
+            className="w-full px-3 py-2 bg-malt-950 border border-malt-800 rounded-xl text-xs"
           />
         </div>
 
         <button
           onClick={() => saveMut.mutate()}
           disabled={saveMut.isPending || !editName.trim()}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-semibold text-sm"
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-malt-950 font-semibold text-sm"
         >
           <Save className="w-4 h-4" /> {saveMut.isPending ? 'Saving…' : 'Save Stock & Location'}
         </button>
       </section>
 
       {/* Ledger */}
-      <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-2.5">
+      <section className="bg-malt-900 border border-malt-800 rounded-2xl p-5 space-y-2.5">
         <h2 className="font-semibold text-sm">Stock History</h2>
         {txs.length === 0 ? (
-          <div className="text-xs text-slate-500">No stock adjustments yet.</div>
+          <div className="text-xs text-malt-500">No stock adjustments yet.</div>
         ) : (
           txs.slice(0, 15).map((t) => (
-            <div key={t.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 flex items-center justify-between text-xs">
+            <div key={t.id} className="bg-malt-950/70 border border-malt-800 rounded-xl p-3 flex items-center justify-between text-xs">
               <div>
                 <div className="font-semibold capitalize">{t.transaction_type.replace(/_/g, ' ')}</div>
-                <div className="text-slate-400">{t.notes} · {new Date(t.created_at).toLocaleString()}</div>
+                <div className="text-malt-400">{t.notes} · {new Date(t.created_at).toLocaleString()}</div>
               </div>
               <div className="text-right font-mono">
                 <div className={t.delta_quantity >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
                   {t.delta_quantity >= 0 ? '+' : ''}
                   {formatQuantity(Math.abs(t.delta_quantity), item.unit_kind, item.category, prefs)}
                 </div>
-                <div className="text-slate-500">
+                <div className="text-malt-500">
                   Bal: {formatQuantity(t.balance_after, item.unit_kind, item.category, prefs)}
                 </div>
               </div>

@@ -263,7 +263,7 @@ export interface LibraryRecipe {
   style_name: string;
   style_category: string;
   recipe_type: string;
-  source_type: 'brewfather' | 'aha' | 'beerxml' | 'beerjson' | 'manual';
+  source_type: 'brewfather' | 'aha' | 'morebeer' | 'beerxml' | 'beerjson' | 'manual';
   source_external_id?: string | null;
   source_url: string;
   batch_size_ml: number;
@@ -748,6 +748,147 @@ export function getLocalDateIso(d: Date = new Date()): string {
   return `${y}-${m}-${day}`;
 }
 
+
+// --- Ask Carson (Antigravity Brewing Advisor Chat) ---
+
+export type ChatFocusSource = 'recipe' | 'library';
+
+export interface ChatContextCounts {
+  recipes: number;
+  inventory: number;
+  library: number;
+  active_batches: number;
+}
+
+export interface ChatStatus {
+  available: boolean;
+  binary?: string | null;
+  model?: string | null;
+  context_counts: ChatContextCounts;
+  error?: string | null;
+}
+
+export interface ChatMessage {
+  id: string;
+  session_id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  context_summary?: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface ChatSessionSummary {
+  id: string;
+  title: string;
+  agy_conversation_id?: string | null;
+  focus_source?: ChatFocusSource | null;
+  focus_recipe_id?: string | null;
+  focus_recipe_name?: string | null;
+  message_count: number;
+  last_message_preview: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ChatSessionDetail extends ChatSessionSummary {
+  messages: ChatMessage[];
+}
+
+export interface ChatTurnResponse {
+  session: ChatSessionSummary;
+  user_message: ChatMessage;
+  assistant_message: ChatMessage;
+  duration_seconds?: number | null;
+}
+
+export interface ChatStreamCallbacks {
+  onStart?: (data: {
+    session_id: string;
+    user_message: ChatMessage;
+    context_summary?: Record<string, unknown>;
+  }) => void;
+  onDelta?: (text: string) => void;
+  onDone?: (data: ChatTurnResponse) => void;
+  onError?: (detail: string) => void;
+}
+
+export async function streamChatMessage(
+  sessionId: string,
+  payload: { content: string; focus_source?: ChatFocusSource | null; focus_recipe_id?: string | null },
+  callbacks: ChatStreamCallbacks,
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await fetch(`/api/v1/chat/sessions/${sessionId}/messages/stream`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal,
+  });
+  if (!res.ok) {
+    let detail = `${res.status} ${res.statusText}`;
+    try {
+      const body = await res.json();
+      if (body?.detail) detail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail);
+    } catch {
+      // ignore
+    }
+    throw new Error(detail);
+  }
+  if (!res.body) {
+    throw new Error('Streaming response body unavailable');
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  const dispatchFrame = (frame: string) => {
+    const lines = frame.split('\n');
+    let eventName = 'message';
+    const dataLines: string[] = [];
+    for (const rawLine of lines) {
+      const line = rawLine.replace(/\r$/, '');
+      if (line.startsWith('event:')) {
+        eventName = line.slice(6).trim();
+      } else if (line.startsWith('data:')) {
+        dataLines.push(line.slice(5).trim());
+      }
+    }
+    if (dataLines.length === 0) return;
+    let parsed: any;
+    try {
+      parsed = JSON.parse(dataLines.join('\n'));
+    } catch {
+      return;
+    }
+    if (eventName === 'start') {
+      callbacks.onStart?.(parsed);
+    } else if (eventName === 'delta' && typeof parsed?.text === 'string') {
+      callbacks.onDelta?.(parsed.text);
+    } else if (eventName === 'done') {
+      callbacks.onDone?.(parsed);
+    } else if (eventName === 'error') {
+      callbacks.onError?.(parsed?.detail || 'Antigravity failed to respond.');
+    }
+  };
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let boundary = buffer.indexOf('\n\n');
+    while (boundary !== -1) {
+      const frame = buffer.slice(0, boundary);
+      buffer = buffer.slice(boundary + 2);
+      if (frame.trim()) dispatchFrame(frame);
+      boundary = buffer.indexOf('\n\n');
+    }
+  }
+  if (buffer.trim()) {
+    dispatchFrame(buffer);
+  }
+}
+
 export const api = {
   getDashboard: () => request<any>('/api/v1/dashboard'),
 
@@ -918,8 +1059,13 @@ export const api = {
     }),
   deleteLibraryRecipe: (id: string) =>
     request<void>(`/api/v1/library/${id}`, { method: 'DELETE' }),
-  convertLibraryRecipePreview: (id: string) =>
-    request<RecipeConversionPreview>(`/api/v1/library/${id}/convert-preview`, { method: 'POST' }),
+  convertLibraryRecipePreview: (id: string, opts?: { skipVendorSearch?: boolean }) => {
+    const skip = opts?.skipVendorSearch ?? true;
+    return request<RecipeConversionPreview>(
+      `/api/v1/library/${id}/convert-preview?skip_vendor_search=${skip ? 'true' : 'false'}`,
+      { method: 'POST' },
+    );
+  },
   promoteLibraryRecipe: (id: string, payload?: { equipment_profile_id?: string | null; mappings?: IngredientMappingChoice[] }) =>
     request<Recipe>(`/api/v1/library/${id}/promote`, {
       method: 'POST',
@@ -934,6 +1080,12 @@ export const api = {
     }),
   importAhaRecipe: (payload: { url?: string; raw_text?: string }) =>
     request<ImportPreviewItem>('/api/v1/library/import/aha', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  importMoreBeerPdf: (payload: { url: string }) =>
+    request<ImportPreviewItem>('/api/v1/library/import/morebeer-pdf', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -1066,6 +1218,16 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
+  substituteBatchIngredient: (
+    batchId: string,
+    ingId: string,
+    payload: { inventory_item_id: string | null; actual_pulled_quantity?: number | null },
+  ) =>
+    request<BatchDetail>(`/api/v1/batches/${batchId}/ingredients/${ingId}/substitute`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
   commitPrep: (batchId: string) =>
     request<BatchDetail>(`/api/v1/batches/${batchId}/commit-prep`, { method: 'POST' }),
   undoPrep: (batchId: string) =>
@@ -1138,6 +1300,45 @@ export const api = {
     payload: { kicked_at?: string; release_keg_status?: 'available' | 'cleaning'; tasting_notes?: string },
   ) =>
     request<BatchDetail>(`/api/v1/batches/${batchId}/kick`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  // Ask Carson (Antigravity Brewing Advisor Chat)
+  getChatStatus: () => request<ChatStatus>('/api/v1/chat/status'),
+  listChatSessions: () => request<ChatSessionSummary[]>('/api/v1/chat/sessions'),
+  createChatSession: (payload?: {
+    title?: string;
+    focus_source?: ChatFocusSource | null;
+    focus_recipe_id?: string | null;
+  }) =>
+    request<ChatSessionDetail>('/api/v1/chat/sessions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload ?? {}),
+    }),
+  getChatSession: (sessionId: string) => request<ChatSessionDetail>(`/api/v1/chat/sessions/${sessionId}`),
+  updateChatSession: (
+    sessionId: string,
+    payload: {
+      title?: string;
+      focus_source?: ChatFocusSource | null;
+      focus_recipe_id?: string | null;
+      clear_focus?: boolean;
+    },
+  ) =>
+    request<ChatSessionSummary>(`/api/v1/chat/sessions/${sessionId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  deleteChatSession: (sessionId: string) =>
+    request<void>(`/api/v1/chat/sessions/${sessionId}`, { method: 'DELETE' }),
+  sendChatMessage: (
+    sessionId: string,
+    payload: { content: string; focus_source?: ChatFocusSource | null; focus_recipe_id?: string | null },
+  ) =>
+    request<ChatTurnResponse>(`/api/v1/chat/sessions/${sessionId}/messages`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
