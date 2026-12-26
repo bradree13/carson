@@ -196,9 +196,22 @@ CREATE TABLE IF NOT EXISTS recipes (
     recipe_spec_json     TEXT NOT NULL,
     tags_json            TEXT NOT NULL DEFAULT '[]',
     rating               INTEGER CHECK (rating BETWEEN 1 AND 5),
+    write_up             TEXT NOT NULL DEFAULT '',
     notes                TEXT DEFAULT '',
     created_at           TEXT NOT NULL,
     updated_at           TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS recipe_logos (
+    recipe_id    TEXT PRIMARY KEY REFERENCES recipes(id) ON DELETE CASCADE,
+    content_type TEXT NOT NULL CHECK (
+                     content_type IN ('image/png', 'image/jpeg', 'image/webp', 'image/gif')
+                 ),
+    filename     TEXT NOT NULL DEFAULT '',
+    size_bytes   INTEGER NOT NULL CHECK (size_bytes > 0),
+    sha256       TEXT NOT NULL,
+    data         BLOB NOT NULL,
+    updated_at   TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS batches (
@@ -386,6 +399,10 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     order_cols = {row["name"] for row in conn.execute("PRAGMA table_info(order_items)").fetchall()}
     if "source_batch_ids_json" not in order_cols:
         conn.execute("ALTER TABLE order_items ADD COLUMN source_batch_ids_json TEXT NOT NULL DEFAULT '[]'")
+
+    recipe_cols = {row["name"] for row in conn.execute("PRAGMA table_info(recipes)").fetchall()}
+    if "write_up" not in recipe_cols:
+        conn.execute("ALTER TABLE recipes ADD COLUMN write_up TEXT NOT NULL DEFAULT ''")
 
     conn.execute("CREATE INDEX IF NOT EXISTS idx_batches_status ON batches(status)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_batches_schedule ON batches(scheduled_brew_date)")

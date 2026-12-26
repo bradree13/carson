@@ -451,7 +451,13 @@ class RecipeIn(BaseModel):
     recipe_spec: RecipeSpec
     tags: list[str] = Field(default_factory=list)
     rating: int | None = Field(default=None, ge=1, le=5)
+    write_up: str = Field(default="", max_length=1000)
     notes: str = ""
+
+
+class RecipeMetadataPatchIn(BaseModel):
+    write_up: str | None = Field(default=None, max_length=1000)
+    notes: str | None = None
 
 
 class IngredientInventoryMeta(BaseModel):
@@ -470,6 +476,7 @@ class RecipeOut(RecipeIn):
     abv_pct: float
     ibu: float
     color_srm: float
+    logo_url: str | None = None
     stock_readiness: StockReadiness | None = None
     ingredient_links: dict[str, IngredientInventoryMeta] = Field(default_factory=dict)
     created_at: str

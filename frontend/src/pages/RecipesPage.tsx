@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, AlertCircle, Plus, Search } from 'lucide-react';
 import { api } from '../api/client';
-import { SrmSwatch } from '../components/SrmSwatch';
+import { RecipeLogo } from '../components/RecipeLogo';
 import { DEFAULT_UNITS, formatVolume } from '../lib/units';
 
 export function RecipesPage() {
@@ -84,7 +84,7 @@ export function RecipesPage() {
               >
                 <div>
                   <div className="flex items-start gap-3">
-                    <SrmSwatch srm={r.color_srm} />
+                    <RecipeLogo logoUrl={r.logo_url} name={r.name} srm={r.color_srm} size="md" />
                     <div className="min-w-0 flex-1">
                       <div className="font-semibold text-malt-100 truncate">{r.name}</div>
                       <div className="text-xs text-malt-400 truncate flex items-center gap-1.5">
