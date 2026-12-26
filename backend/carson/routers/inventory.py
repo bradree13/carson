@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Query
 from carson.db import get_db, new_id, utc_now
 from carson.engine.units import normalize_ingredient_name
 from carson.importers.suppliers import (
+    VendorRateLimitedError,
     fetch_supplier_product,
     validate_allowed_vendor_url,
 )
@@ -40,7 +41,7 @@ def _get_reserved_map(conn: sqlite3.Connection) -> dict[str, float]:
     today_local = date.today().isoformat()
     rows = conn.execute(
         """
-        SELECT bi.inventory_item_id, SUM(bi.required_quantity) AS total_reserved
+        SELECT bi.inventory_item_id, SUM(COALESCE(bi.actual_pulled_quantity, bi.required_quantity)) AS total_reserved
         FROM batch_ingredients bi
         JOIN batches b ON b.id = bi.batch_id
         WHERE bi.inventory_item_id IS NOT NULL
@@ -255,6 +256,8 @@ async def fetch_supplier_url_preview(req: SupplierFetchRequest) -> SupplierProdu
         preview = await fetch_supplier_product(req.url, approved_vendors=approved, enforce_allowed_vendors=True)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except VendorRateLimitedError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not fetch supplier URL: {exc}") from exc
     return preview
@@ -285,6 +288,8 @@ async def create_inventory_from_url(req: InventoryFromUrlIn) -> InventoryItemOut
 
     try:
         preview = await fetch_supplier_product(canonical_url, approved_vendors=approved, enforce_allowed_vendors=True)
+    except VendorRateLimitedError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Failed to scrape vendor product page: {exc}") from exc
 
@@ -504,6 +509,8 @@ async def refresh_inventory_from_vendor(item_id: str) -> InventoryItemOut:
 
     try:
         preview = await fetch_supplier_product(supplier_url, approved_vendors=_load_approved_vendors(), enforce_allowed_vendors=True)
+    except VendorRateLimitedError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not refresh vendor page: {exc}") from exc
 

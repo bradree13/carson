@@ -100,3 +100,27 @@ def potential_sg_to_yield_pct(potential_sg: float) -> float:
     if potential_sg <= 1.0:
         return 78.0
     return round(((potential_sg - 1.0) / 0.04621) * 100.0, 1)
+
+
+def stock_tolerance(required: float, unit_kind: str | None = None) -> float:
+    """Rounding tolerance when comparing inventory stock against recipe requirements.
+
+    Absorbs imperial<->metric rounding drift (e.g. 1 oz stored as 28.35 g vs
+    exact 28.349523125 g) without masking genuine shortages.
+    """
+    if unit_kind == "count":
+        return 1e-6
+    return max(1e-6, min(0.05, abs(required) * 0.01))
+
+
+def has_sufficient_stock(available: float, required: float, unit_kind: str | None = None) -> bool:
+    if available <= 0:
+        return False
+    return available + stock_tolerance(required, unit_kind) >= required
+
+
+def compute_shortage(available: float, required: float, unit_kind: str | None = None) -> float:
+    gap = required - max(0.0, available)
+    if gap <= stock_tolerance(required, unit_kind):
+        return 0.0
+    return gap

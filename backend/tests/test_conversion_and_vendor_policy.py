@@ -6,7 +6,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from carson.importers.malt_lookup import extract_lovibond_from_text
-from carson.importers.suppliers import is_allowed_vendor_url, validate_allowed_vendor_url
+from carson.importers.suppliers import (
+    VendorRateLimitedError,
+    is_allowed_vendor_url,
+    validate_allowed_vendor_url,
+)
 from carson.importers.vendor_search import VendorSearchHit
 from carson.schemas import SupplierProductPreview
 
@@ -165,7 +169,7 @@ def test_antigravity_conversion_preview_and_mapped_promotion(client: TestClient,
         patch("carson.engine.converter._run_antigravity_cli", new=AsyncMock(return_value=mock_agy_output)),
         patch("carson.engine.converter.search_preferred_vendors", new=AsyncMock(return_value=mock_hits)),
     ):
-        conv = client.post(f"/api/v1/library/{lib_id}/convert-preview")
+        conv = client.post(f"/api/v1/library/{lib_id}/convert-preview?skip_vendor_search=false")
         assert conv.status_code == 200
         cdata = conv.json()
         assert cdata["conversion_engine"] == "antigravity"
@@ -363,7 +367,7 @@ def test_heuristic_conversion_includes_lovibond_for_exact_and_vendor_suggestions
         patch("carson.engine.converter._run_antigravity_cli", new=AsyncMock(return_value=None)),
         patch("carson.engine.converter.search_preferred_vendors", new=AsyncMock(return_value=mock_choc_hits)),
     ):
-        conv = client.post(f"/api/v1/library/{lib_id}/convert-preview")
+        conv = client.post(f"/api/v1/library/{lib_id}/convert-preview?skip_vendor_search=false")
         assert conv.status_code == 200
         cdata = conv.json()
         assert cdata["conversion_engine"] == "heuristic_fallback"
@@ -379,3 +383,96 @@ def test_heuristic_conversion_includes_lovibond_for_exact_and_vendor_suggestions
         assert missing_item["recipe_color_lovibond"] == 350.0
         assert missing_item["recommended_vendor_color_lovibond"] == 260.0
         assert "260.0°L" in missing_item["reasoning"]
+
+
+def test_vendor_rate_limit_returns_429_and_manual_post_succeeds(client: TestClient):
+    url = "https://morebeer.com/products/peated-malt-simpsons"
+    err = VendorRateLimitedError("MoreBeer", url, retry_after="60")
+
+    with patch("carson.routers.inventory.fetch_supplier_product", new=AsyncMock(side_effect=err)):
+        preview_resp = client.post("/api/v1/inventory/fetch-supplier-url", json={"url": url})
+        assert preview_resp.status_code == 429
+        assert "Manual Entry" in preview_resp.json()["detail"]
+
+        from_url_resp = client.post("/api/v1/inventory/from-url", json={"url": url})
+        assert from_url_resp.status_code == 429
+
+    # Manual creation via POST /api/v1/inventory succeeds with approved vendor URL
+    manual_resp = client.post(
+        "/api/v1/inventory",
+        json={
+            "name": "Peated Malt - Simpsons Malt",
+            "category": "fermentable",
+            "quantity": 0.0,
+            "unit_kind": "mass_g",
+            "manufacturer_brand": "Simpsons Malt",
+            "maltster": "Simpsons Malt",
+            "color_lovibond": 1.5,
+            "potential_sg": 1.036,
+            "fermentable_type": "base_malt",
+            "milled_state": "unmilled",
+            "supplier_url": url,
+        },
+    )
+    assert manual_resp.status_code == 201
+    created = manual_resp.json()
+    assert created["name"] == "Peated Malt - Simpsons Malt"
+    assert created["supplier_name"] == "MoreBeer"
+    assert created["supplier_url"] == url
+    assert created["color_lovibond"] == 1.5
+
+
+def test_convert_preview_defaults_to_inventory_first_zero_vendor_calls(client: TestClient):
+    inv_resp = client.post(
+        "/api/v1/inventory",
+        json={
+            "name": "Maris Otter Pale Ale Malt",
+            "category": "fermentable",
+            "quantity": 5000.0,
+            "unit_kind": "mass_g",
+            "color_lovibond": 3.0,
+            "potential_sg": 1.038,
+            "fermentable_type": "base_malt",
+            "supplier_name": "MoreBeer",
+            "supplier_url": "https://morebeer.com/products/crisp-maris-otter-malt",
+        },
+    )
+    assert inv_resp.status_code == 201
+    mo_id = inv_resp.json()["id"]
+
+    lib_resp = client.post(
+        "/api/v1/library",
+        json={
+            "name": "Inventory First Bitter",
+            "source_type": "manual",
+            "batch_size_ml": 18927.06,
+            "recipe_spec": {
+                "fermentables": [
+                    {"name": "Maris Otter Pale Ale Malt", "amount_g": 4535.92, "color_lovibond": 3.0, "potential_sg": 1.038, "type": "grain"},
+                    {"name": "Simpsons Peated Malt", "amount_g": 113.4, "color_lovibond": 1.5, "potential_sg": 1.036, "type": "grain"},
+                ],
+                "hops": [
+                    {"name": "East Kent Goldings", "amount_g": 28.35, "alpha_acid_pct": 5.0, "form": "pellet", "use": "boil", "time_min": 60},
+                ],
+                "yeasts": [],
+            },
+        },
+    )
+    assert lib_resp.status_code == 201
+    lib_id = lib_resp.json()["id"]
+
+    mock_vendor_search = AsyncMock(return_value=[])
+    with (
+        patch("carson.engine.converter._run_antigravity_cli", new=AsyncMock(return_value=None)),
+        patch("carson.engine.converter.search_preferred_vendors", new=mock_vendor_search),
+    ):
+        conv = client.post(f"/api/v1/library/{lib_id}/convert-preview")
+        assert conv.status_code == 200
+        cdata = conv.json()
+
+    assert mock_vendor_search.await_count == 0
+    assert "Search Vendors" in cdata["engine_note"]
+    assert cdata["items"][0]["match_status"] == "exact_inventory"
+    assert cdata["items"][0]["matched_inventory_id"] == mo_id
+    assert cdata["items"][2]["match_status"] == "no_inventory_match"
+    assert cdata["items"][2]["vendor_candidates"] == []

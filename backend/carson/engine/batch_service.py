@@ -8,7 +8,7 @@ from urllib.parse import quote_plus
 
 from carson.db import new_id, utc_now
 from carson.engine.brewing import calculate_abv, calculate_water_and_mash
-from carson.engine.units import normalize_ingredient_name
+from carson.engine.units import compute_shortage, normalize_ingredient_name, stock_tolerance
 from carson.routers.settings import apply_water_equations_to_equipment, load_water_equations_settings
 from carson.schemas import (
     BatchDetailOut,
@@ -171,6 +171,34 @@ def resolve_inventory_row(
     if inv_id and inv_id in by_id:
         return by_id[inv_id]
     return by_cat_norm.get((str(item["category"]), normalize_ingredient_name(str(item["name"]))))
+
+
+def find_original_spec_ingredient(
+    brewing_spec_json: str,
+    category: str,
+    recipe_ingredient_name: str,
+    stage: str = "",
+    addition_time_min: float | None = None,
+) -> dict[str, Any] | None:
+    """Locate the original ingredient entry from a batch's frozen brewing_spec_json."""
+    try:
+        spec = RecipeSpec(**json.loads(brewing_spec_json))
+    except Exception:
+        return None
+    target_norm = normalize_ingredient_name(recipe_ingredient_name)
+    candidates = [
+        item
+        for item in _iter_spec_ingredients(spec)
+        if item["category"] == category and normalize_ingredient_name(str(item["name"])) == target_norm
+    ]
+    if not candidates:
+        return None
+    for item in candidates:
+        same_stage = (item.get("stage") or "") == (stage or "")
+        same_time = item.get("addition_time_min") == addition_time_min
+        if same_stage and same_time:
+            return item
+    return candidates[0]
 
 
 def build_brew_day_plan(
@@ -424,7 +452,10 @@ def compute_schedule_ingredient_impacts(
 
             b = buckets[key]
             b["cumulative"] += item["required"]
-            running_after = round(b["on_hand"] - b["cumulative"], 4)
+            raw_running = b["on_hand"] - b["cumulative"]
+            run_tol = stock_tolerance(b["cumulative"], b["unit_kind"])
+            causes_short = raw_running < -run_tol
+            running_after = 0.0 if (not causes_short and raw_running < 0) else round(raw_running, 4)
             b["contributions"].append(
                 ScheduleIngredientContribution(
                     entry_key=str(entry["entry_key"]),
@@ -434,17 +465,19 @@ def compute_schedule_ingredient_impacts(
                     schedule_order=int(entry["schedule_order"]),
                     required_quantity=round(item["required"], 2),
                     running_balance_after=round(running_after, 2),
-                    causes_shortage=running_after < -1e-6,
+                    causes_shortage=causes_short,
                 )
             )
 
     impacts: list[ScheduleIngredientImpact] = []
     for b in buckets.values():
+        raw_shortage = compute_shortage(b["on_hand"], b["cumulative"], b["unit_kind"])
         total_req = round(b["cumulative"], 2)
         on_hand = round(b["on_hand"], 2)
-        net_rem = round(on_hand - total_req, 2)
-        shortage = round(max(0.0, total_req - on_hand), 2)
-        has_shortage = (total_req - on_hand) > 1e-6
+        has_shortage = raw_shortage > 0.0
+        shortage = round(raw_shortage, 2)
+        raw_net = b["on_hand"] - b["cumulative"]
+        net_rem = 0.0 if (not has_shortage and raw_net < 0) else round(raw_net, 2)
         impacts.append(
             ScheduleIngredientImpact(
                 key=b["key"],
@@ -511,8 +544,8 @@ def snapshot_batch_from_recipe(
         inv_row = resolve_inventory_row(ing, by_id, by_cat_norm)
         if inv_row is not None:
             on_hand = float(inv_row["quantity"] or 0.0)
-            shortage = max(0.0, qty - on_hand)
-            alloc_status = "matched" if shortage <= 1e-6 else "shortage"
+            shortage = compute_shortage(on_hand, qty, ing["unit_kind"])
+            alloc_status = "matched" if shortage <= 0.0 else "shortage"
             if alloc_status != "matched":
                 all_matched_in_stock = False
             inv_item_id = inv_row["id"]
@@ -630,31 +663,46 @@ def sync_batch_readiness_for_schedule(conn: sqlite3.Connection, today_local: str
         ).fetchall()
         all_ok = True
         for ing in ings:
-            inv_row = resolve_inventory_row(
-                {
-                    "inventory_item_id": ing["inventory_item_id"],
-                    "category": ing["category"],
-                    "name": ing["recipe_ingredient_name"],
-                },
-                by_id,
-                by_cat_norm,
+            is_substituted = ing["allocation_status"] == "substituted"
+            if is_substituted:
+                inv_row = by_id.get(ing["inventory_item_id"]) if ing["inventory_item_id"] else None
+            else:
+                inv_row = resolve_inventory_row(
+                    {
+                        "inventory_item_id": ing["inventory_item_id"],
+                        "category": ing["category"],
+                        "name": ing["recipe_ingredient_name"],
+                    },
+                    by_id,
+                    by_cat_norm,
+                )
+            req = float(
+                ing["actual_pulled_quantity"]
+                if ing["actual_pulled_quantity"] is not None
+                else (ing["required_quantity"] or 0.0)
             )
-            req = float(ing["required_quantity"] or 0.0)
             if inv_row is not None:
                 avail = remaining.get(inv_row["id"], 0.0)
-                shortage = max(0.0, req - max(0.0, avail))
-                remaining[inv_row["id"]] = avail - req
-                alloc_status = "matched" if shortage <= 1e-6 else "shortage"
-                if alloc_status != "matched":
+                shortage = compute_shortage(avail, req, ing["unit_kind"])
+                remaining[inv_row["id"]] = 0.0 if (shortage <= 0.0 and avail - req < 0) else (avail - req)
+                if shortage > 0.0:
                     all_ok = False
+                alloc_status = "substituted" if is_substituted else ("matched" if shortage <= 0.0 else "shortage")
                 conn.execute(
                     """
                     UPDATE batch_ingredients
                     SET inventory_item_id = ?, allocation_status = ?, shortage_quantity = ?,
-                        location_snapshot = CASE WHEN location_snapshot = '' THEN ? ELSE location_snapshot END
+                        location_snapshot = CASE WHEN ? != '' THEN ? ELSE location_snapshot END
                     WHERE id = ?
                     """,
-                    (inv_row["id"], alloc_status, round(shortage, 4), str(inv_row["location_text"] or ""), ing["id"]),
+                    (
+                        inv_row["id"],
+                        alloc_status,
+                        round(shortage, 4),
+                        str(inv_row["location_text"] or ""),
+                        str(inv_row["location_text"] or ""),
+                        ing["id"],
+                    ),
                 )
             else:
                 all_ok = False
@@ -822,7 +870,11 @@ def load_batch_detail(
             0 if x.location_snapshot else 1,
             x.location_snapshot.lower(),
             CATEGORY_ORDER.get(x.category, 99),
-            x.recipe_ingredient_name.lower(),
+            (
+                x.inventory_item_name
+                if x.allocation_status == "substituted" and x.inventory_item_name
+                else x.recipe_ingredient_name
+            ).lower(),
         )
     )
 

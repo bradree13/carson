@@ -14,7 +14,7 @@ from carson.engine.brewing import (
     calculate_water_and_mash,
     scale_recipe_spec,
 )
-from carson.engine.units import normalize_ingredient_name
+from carson.engine.units import has_sufficient_stock, normalize_ingredient_name
 from carson.routers.settings import apply_water_equations_to_equipment, load_water_equations_settings
 from carson.schemas import (
     IngredientInventoryMeta,
@@ -77,45 +77,52 @@ def _fetch_recipe_row(conn: sqlite3.Connection, recipe_id: str) -> sqlite3.Row |
 
 
 def _compute_stock_readiness(conn: sqlite3.Connection, spec: RecipeSpec) -> StockReadiness:
-    inv_rows = conn.execute("SELECT id, normalized_name, category, quantity FROM inventory_items").fetchall()
+    inv_rows = conn.execute("SELECT id, normalized_name, category, quantity, unit_kind FROM inventory_items").fetchall()
     alias_rows = conn.execute(
         """
-        SELECT a.alias_normalized, a.category, i.quantity
+        SELECT a.alias_normalized, a.category, i.quantity, i.unit_kind
         FROM ingredient_aliases a
         JOIN inventory_items i ON i.id = a.inventory_item_id
         """
     ).fetchall()
 
     stock_by_id: dict[str, float] = {r["id"]: float(r["quantity"] or 0.0) for r in inv_rows}
+    unit_by_id: dict[str, str] = {r["id"]: str(r["unit_kind"] or "") for r in inv_rows}
     stock: dict[tuple[str, str], float] = {}
+    unit_by_key: dict[tuple[str, str], str] = {}
     for r in inv_rows:
         key = (r["category"], r["normalized_name"])
         stock[key] = stock.get(key, 0.0) + float(r["quantity"] or 0.0)
+        unit_by_key.setdefault(key, str(r["unit_kind"] or ""))
     for r in alias_rows:
         key = (r["category"], r["alias_normalized"])
         stock[key] = stock.get(key, 0.0) + float(r["quantity"] or 0.0)
+        unit_by_key.setdefault(key, str(r["unit_kind"] or ""))
 
-    required: list[tuple[str, str, float, str | None]] = []
+    required: list[tuple[str, str, float, str | None, str | None]] = []
     for f in spec.fermentables:
-        required.append(("fermentable", f.name, f.amount_g, f.inventory_item_id))
+        required.append(("fermentable", f.name, f.amount_g, f.inventory_item_id, "mass_g"))
     for h in spec.hops:
-        required.append(("hop", h.name, h.amount_g, h.inventory_item_id))
+        required.append(("hop", h.name, h.amount_g, h.inventory_item_id, "mass_g"))
     for y in spec.yeasts:
-        required.append(("yeast", y.name, y.amount_count, y.inventory_item_id))
+        required.append(("yeast", y.name, y.amount_count, y.inventory_item_id, "count"))
     for m in spec.miscs:
-        required.append(("misc", m.name, m.amount, m.inventory_item_id))
+        required.append(("misc", m.name, m.amount, m.inventory_item_id, None))
 
     if not required:
         return StockReadiness(status="empty", matched_count=0, total_count=0, missing_items=[])
 
     matched = 0
     missing: list[str] = []
-    for cat, name, amt, inv_id in required:
+    for cat, name, amt, inv_id, default_unit in required:
         if inv_id and inv_id in stock_by_id:
             avail = stock_by_id[inv_id]
+            unit_kind = unit_by_id.get(inv_id) or default_unit
         else:
-            avail = stock.get((cat, normalize_ingredient_name(name)), 0.0)
-        if avail >= amt and avail > 0:
+            norm_key = (cat, normalize_ingredient_name(name))
+            avail = stock.get(norm_key, 0.0)
+            unit_kind = unit_by_key.get(norm_key) or default_unit
+        if has_sufficient_stock(avail, amt, unit_kind):
             matched += 1
         else:
             missing.append(name)

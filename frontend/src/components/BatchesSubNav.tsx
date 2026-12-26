@@ -13,7 +13,7 @@ export const BATCH_STATUS_META: Record<
 > = {
   scheduled: {
     label: 'Scheduled',
-    badgeClass: 'bg-slate-700/80 text-slate-200 border-slate-600/60',
+    badgeClass: 'bg-malt-700/80 text-malt-200 border-malt-600/60',
     defaultTab: 'prep',
   },
   ready_to_prep: {
@@ -43,7 +43,7 @@ export const BATCH_STATUS_META: Record<
   },
   completed: {
     label: 'Completed',
-    badgeClass: 'bg-slate-800 text-slate-400 border-slate-700',
+    badgeClass: 'bg-malt-800 text-malt-400 border-malt-700',
     defaultTab: 'keg',
   },
   cancelled: {
@@ -79,7 +79,7 @@ export function BatchesSubNav({
   ];
 
   return (
-    <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 pb-3">
+    <div className="flex flex-wrap items-center gap-2 border-b border-malt-800 pb-3">
       {tabs.map((t) => {
         const Icon = t.icon;
         return (
@@ -91,7 +91,7 @@ export function BatchesSubNav({
               `inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl text-sm font-medium transition-colors border ${
                 isActive
                   ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
-                  : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-slate-100 hover:bg-slate-800/80'
+                  : 'bg-malt-900 text-malt-400 border-malt-800 hover:text-malt-100 hover:bg-malt-800/80'
               }`
             }
           >

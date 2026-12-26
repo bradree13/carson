@@ -2,9 +2,9 @@
 
 **Project:** Carson (Big Trees Brewing Management System)  
 **Repository:** `skullcreak/carson`  
-**Version:** 1.7  
-**Date:** December 22, 2026  
-**Status:** Active — Phase 1 Implemented & Live (`https://carson.treehouse.gotabot.ai/`); Phase 2 Stage 3 Simplified to Brew Day Instructions & Brew Log; AHA Single-URL Deterministic Library Importer Specified
+**Version:** 1.10  
+**Date:** December 24, 2026  
+**Status:** Active — Phase 1 & Phase 2 Implemented & Live (`https://carson.treehouse.gotabot.ai/`); Dark Beer Visual Theme & MoreBeer All-Grain Kit PDF Importer Specified
 
 ---
 
@@ -51,10 +51,11 @@ The Library is the immutable/archival catalog of candidate recipes imported from
 |---|---|---|
 | **LIB-01** | **Brewfather Import (API & File):** Support importing recipes directly via Brewfather API credentials (bulk sync of all existing recipes) AND via uploaded Brewfather `.json`, BeerXML (`.xml`), or BeerJSON (`.json`) files. | P0 |
 | **LIB-02** | **American Homebrewers Association (AHA) Deterministic Single-URL Import:** Support importing individual AHA recipes directly into the **Recipe Library** (`library_recipes` only—never directly into My Recipes) by pasting a public AHA recipe URL (`homebrewersassociation.org/homebrew-recipe/...`) or pasting/uploading saved AHA HTML/text/BeerXML for member-gated recipes. Use a **100% deterministic, section-aware parser** (no LLM calls during import) with **zero scaling on import**—preserving AHA's exact published Yield (batch size), Efficiency, OG/FG/ABV/IBU/SRM specs, and original ingredient quantities verbatim. Extract Title, Author attribution, Style, Fermentables (with inline Lovibond `°L` & type), Hops (all addition types & timings), Water (6-ion target `WaterProfile` + water salt misc additions), Yeast (primary + selectable strain alternatives when AHA lists multiple options), Additional Items (including quantity-less finings/miscs), multi-step Mash & Fermentation schedules from Brewing Notes, and clean Notes (isolating Partial Mash / Extract variants so they never mix into All-Grain fermentables). Detect member-only pages and—when AHA member username/password credentials are saved server-side in **Settings**—automatically authenticate via AHA's official MemberClicks OAuth login flow (falling back to paste-text/HTML if no credentials are configured, never bypassing paywalls), and display side-by-side **Published vs. Calculated** reconciliation warnings inside the Library Import Preview Modal before saving. | P0 |
-| **LIB-03** | **Alphabetical Sorting, Search & Filtering:** Sort Library recipes case-insensitively alphabetically by name (`A–Z`). Search by title, author, BJCP style, source (`Brewfather`, `AHA`, `BeerXML`, `BeerJSON`, `Manual`), tags, or ingredient name; display BJCP style code badges on library cards. | P0 |
+| **LIB-03** | **Alphabetical Sorting, Search & Filtering:** Sort Library recipes case-insensitively alphabetically by name (`A–Z`). Search by title, author, BJCP style, source (`Brewfather`, `AHA`, `MoreBeer`, `BeerXML`, `BeerJSON`, `Manual`), tags, or ingredient name; display BJCP style code badges on library cards. | P0 |
 | **LIB-04** | **Complete Read-Only Reference View:** Display full recipe specs cleanly without accidental edits: **BJCP Style** (style code, name, category, and recipe-vs-target range checks for OG, FG, ABV, IBU, SRM—without redundant BJCP header/guide chrome), **Fermentables** (with Lovibond `°L`), **Hops**, **Yeast**, **Misc Ingredients** (preserving display units such as `g`, `ml`, `oz`, `tsp`, `items`, `pkg` plus minute/day timing), **Mash Profile** (profile name + each step's temperature & minutes), **Fermentation Profile** (profile name + each step's temperature & days), **Water Profile** (target/source name, 6-ion ppm grid `Ca²⁺/Mg²⁺/Na⁺/Cl⁻/SO₄²⁻/HCO₃⁻`, mash pH, water pH, `SO₄:Cl` ratio), Source URL, and Notes. Existing imported recipes are automatically hydrated from stored `raw_import_payload`. | P0 |
 | **LIB-05** | **Antigravity-Powered Promote to Recipes ("Select to Brew"):** Library recipes retain freeform text descriptions for malt names, hop varieties, and yeast names. When selecting a Library recipe to add to **My Recipes**, Carson invokes **Antigravity (`agy`)** to convert each ingredient into a matching item from your vendor-backed **Inventory**. For grains/fermentables, the conversion prompt, API payload, and review UI surface **Lovibond (`°L`) ratings for both the recipe grain and every suggested grain** (matched inventory item, recommended inventory substitute, inventory dropdown options, and live vendor search candidates). When missing from Inventory, the agent recommends a close substitute AND searches the priority-ranked Approved Vendors to recommend verified vendor product links addable in one click (`Qty = 0`, blank location). | P0 |
-| **LIB-06** | **Deduplication & Re-Import:** Detect duplicate Brewfather IDs or AHA URLs during import and let the user skip, overwrite, or save as a new revision. | P1 |
+| **LIB-06** | **Deduplication & Re-Import:** Detect duplicate Brewfather IDs, AHA URLs, or MoreBeer PDF URLs during import and let the user skip, overwrite, or save as a new revision. | P1 |
+| **LIB-07** | **MoreBeer All-Grain Kit PDF Import:** Support importing MoreBeer recipe kits directly into the **Recipe Library** (`library_recipes` only, `source_type = 'morebeer'`) by pasting a direct MoreBeer recipe PDF URL (e.g., `morebeer.com/cdn/shop/files/KIT*.pdf` or `cdn.shopify.com/...pdf`), a MoreBeer All-Grain kit product URL (auto-resolving its linked recipe sheet PDF), or uploading a `.pdf` file. Use a **100% deterministic, coordinate-aware PDF parser** (no LLM calls) that strictly isolates the **All-Grain Kit** column (ignoring `LME KIT`, `DME KIT`, `Mini Mash`, and `(Extract Only)` additions) and extracts **only the Dry Yeast** recommendations (filtering out liquid yeasts, with selectable dry yeast pills in the Preview Modal when multiple dry strains are listed). Also extract Hops (single- and multi-column boil/flameout/whirlpool/mash/dry-hop schedules), All-Grain Other Additions (sugars and finings/clarifiers), Page 2 **Recipe Tips** (mash temp, fermentation temp, boil duration, and mash-hop instructions), and Page 2 **Beer Stats** (`EST. Original Gravity`, `SRM`, `IBU's`, `EST. ABV %`) with side-by-side **Published vs. Calculated** reconciliation warnings before saving. | P0 |
 
 ---
 
@@ -161,6 +162,20 @@ The **Batches** module manages the complete lifecycle of every brew across **fiv
 
 ---
 
+### 3.6 Supporting Module: Ask Carson (Antigravity Brewing Advisor Chat)
+
+**Ask Carson** gives the brewer an in-app conversational assistant powered by local **Antigravity (`agy`)** with real-time, read-only visibility into the brewery's **My Recipes**, **Inventory**, and **Recipe Library** (plus active batches, equipment profile, approved vendors, and unit preferences).
+
+| ID | Requirement | Priority |
+|---|---|---|
+| **ASK-01** | **Navigation Placement Under Settings:** Add an **"Ask Carson"** navigation menu entry directly below **Settings** in the Desktop/Tablet left sidebar (`SECONDARY_NAV`, routing to `/ask-carson`) and an accessible **"Ask Carson"** icon button in the Mobile top header alongside Equipment & Settings. | P0 |
+| **ASK-02** | **Interactive Streaming Chat Window & Persisted Sessions:** Provide a responsive chat workspace supporting multi-turn conversations, live streamed responses from Antigravity (`agy`), explicit request cancellation ("Stop"), New Chat creation, conversation history switching, and deletion—persisted locally in Carson's SQLite database (`chat_sessions` & `chat_messages`). | P0 |
+| **ASK-03** | **Live Brewery Data Context (Recipes, Inventory & Recipe Library):** On every turn, supply Antigravity with a fresh, read-only snapshot of Carson's live brewery state so it can answer grounded questions accurately without stale data: (1) all **My Recipes** with full ingredient bills, targets (OG/FG/ABV/IBU/SRM), mash/ferm targets, and notes; (2) all **Inventory** items with exact on-hand quantities in the brewer's preferred units, Lovibond (`°L`), AA%, yeast lab/code/attenuation/ferm temp, flavor notes, storage locations, and suppliers; (3) **Recipe Library** entries (Brewfather & AHA) with style, specs, and ingredient lists; and (4) active/scheduled **Batches**, **Equipment Profile** (BrewZilla 65L), **Vessels**, and priority-ranked **Approved Vendors**. | P0 |
+| **ASK-04** | **Ingredient Substitution & Recipe Advisory Workflows:** Support practical brewer questions such as recommending alternate grains (respecting Lovibond `°L` and diastatic/flavor balance), hop swaps (accounting for AA% & oil/aroma profile), yeast alternatives, inventory-first brew recommendations ("What can I brew right now?"), and recipe comparisons across My Recipes and the Recipe Library. Include an optional **Focus Recipe** selector (pin any recipe from My Recipes or Recipe Library, or query across All Brewery Data) and one-tap starter prompt chips. | P0 |
+| **ASK-05** | **Read-Only Safety & Graceful Degradation:** Ask Carson operates strictly in read-only advisory mode—it never mutates Carson's SQLite database, inventory, or files during chat, and never requires destructive CLI permissions. Show live connection & context count badges (`X Recipes · Y Inventory · Z Library`) and clear, actionable error states if `agy` is unavailable or times out. | P0 |
+
+---
+
 ## 4. User Interface & Menu Structure
 
 Carson is designed as a **Responsive Progressive Web App (PWA)** with a single codebase that adapts cleanly across **Laptop/Desktop (`≥ 1024px`)**, **Tablet (`768px–1023px`)**, and **Mobile Phone (`< 768px`)**.
@@ -175,19 +190,20 @@ Carson is designed as a **Responsive Progressive Web App (PWA)** with a single c
   3. **Recipes** (`/recipes`) — Active Big Trees Brewing lineup ready to brew.
   4. **Inventory** (`/inventory`)
      * Sub-views (top tabs): `Fermentables` | `Hops` | `Yeast` | `Misc` | `By Location` | `Ledger`
-  5. **Library** (`/library`) — Imported Brewfather & AHA reference catalog + `Import Recipe` action.
+  5. **Library** (`/library`) — Imported Brewfather, AHA & MoreBeer reference catalog + `Import Recipe` action.
   6. *Divider*
   7. **Equipment & Vessels** (`/equipment`) — Brewhouse Profiles, Fermenters, Kegs, Locations, Vendors.
   8. **Settings** (`/settings`) — Units (US/Metric/Hybrid), Brewfather API Sync, Backup/Export.
+  9. **Ask Carson** (`/ask-carson`) — Antigravity-powered brewing advisor chat with live visibility into My Recipes, Inventory, and Recipe Library.
 
 #### Mobile Phone Navigation (`< 768px`)
-* **Fixed Top App Bar (56px):** Current section title, primary quick action button (e.g., `+ Import`, `+ Add Stock`, `Log Brew`), and top-right Gear icon opening the **Equipment & Settings** drawer.
+* **Fixed Top App Bar (56px):** Carson branding on the left and quick icon buttons on the right for **Equipment & Vessels** (`/equipment`), **Settings** (`/settings`), and **Ask Carson** (`/ask-carson`).
 * **Fixed Bottom Tab Bar (64px, safe-area aware, 5 thumb-zone items):**
   1. **Home** (`/`) — Cellar snapshot (Fermenters + Kegs) & "Resume Active Brew Day" banner.
   2. **Batches** (`/batches`) — Active Brew Day / Prep / Fermenting / Scheduled cards.
   3. **Recipes** (`/recipes`) — Selected brew list.
   4. **Inventory** (`/inventory`) — Quick search, category pills, Location view & fast stock adjustment.
-  5. **Library** (`/library`) — Browse & import from Brewfather / AHA.
+  5. **Library** (`/library`) — Browse & import from Brewfather / AHA / MoreBeer PDF.
 
 ### 4.2 Sitemap & Screen Hierarchy
 
@@ -210,7 +226,8 @@ Carson is designed as a **Responsive Progressive Web App (PWA)** with a single c
 │       ├── ?tab=fermentation      4. Fermentation Tracker (Fermenter ID, Start Date, Temps, Readings)
 │       └── ?tab=serving           5. Serving & Kegging (Keg ID, Kegged Date, FG/ABV, Mark Kicked)
 ├── /equipment                     Equipment Profiles (BrewZilla 65L), Fermenter Registry, Keg Registry & Approved Vendors
-└── /settings                      Units (US/Metric/Hybrid), Water Calculation Equations, Brewfather Credentials, SQLite Backup/Export
+├── /settings                      Units (US/Metric/Hybrid), Water Calculation Equations, Brewfather Credentials, SQLite Backup/Export
+└── /ask-carson                    Ask Carson — Antigravity Brewing Advisor Chat (Live Recipes, Inventory & Library Context)
 ```
 
 ### 4.3 Mobile & Laptop Ergonomic Layouts (Key Screens)
@@ -296,7 +313,7 @@ Carson is designed as a **Responsive Progressive Web App (PWA)** with a single c
 ### 4.4 Mobile UX Non-Negotiables
 * **48px Minimum Touch Targets:** All checkboxes, stepper tabs, form inputs, action buttons, and quantity steppers sized for wet/sticky hands during brew day.
 * **Tab-Switch & Reload Safe:** Because Stage 3 is an instruction checklist and brew-log form (paired with an external kitchen timer), switching phone apps, locking the screen, or reloading the page never disrupts brew day.
-* **High-Contrast Legibility:** Clear typography and dark-mode option for dim garage/cellar lighting.
+* **Dark Beer Visual Theme & Clear Card Separation:** Warm, authentic dark-beer color scheme pairing a lighter, glare-free **Warm Nut Brown Ale** main workspace canvas (`#6E462B`) with deeper **Dark Lager / Munich Dunkel** (`#331D10`) boxes, sidebar, navigation, and modals, **Roasted Stout** (`#22130A`) recessed wells/inputs, and **creamy stout-head foam** (`#FCF4E8`) typography — ensuring cards and panels stand out unmistakably against the main window background without feeling bright or harsh.
 * **PWA Installable:** Manifest + icons so Carson launches full-screen from iOS/Android home screens without browser chrome.
 
 ---
@@ -330,6 +347,7 @@ Carson is designed as a **Responsive Progressive Web App (PWA)** with a single c
 * **Prep / Pull Sheet** grouped by storage location with atomic inventory deduction & undo.
 * **Brew Day Instructions & Brew Log** (calculated strike/sparge water, mash/mash-out temps, ordered boil/hop/misc instructions with step checkoffs, plus Brew Date, Actual OG, Fermenter assignment, and optional notes/actuals; no built-in timers).
 * **Fermentation** (linked Fermenter ID, brew/start date, temp profile, readings) & **Serving** (Keg ID, kegged date, FG/ABV, mark kicked) + Active Cellar Dashboard.
+* **Ask Carson (`/ask-carson`)** — Menu item directly below Settings opening an Antigravity (`agy`)-backed streaming chat window with live, read-only visibility into My Recipes, Inventory, and Recipe Library for ingredient substitutions, scaling advice, and recipe Q&A.
 
 ### Phase 3 — Automation & Ecosystem Integration
 * Home Assistant / Tilt / RAPT Pill / iSpindel webhook ingestion for live fermentation gravity & temperature graphs.

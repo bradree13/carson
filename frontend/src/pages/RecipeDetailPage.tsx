@@ -156,7 +156,7 @@ export function RecipeDetailPage() {
   };
 
   if (isLoading) {
-    return <div className="text-slate-400 py-12 text-center">Loading recipe…</div>;
+    return <div className="text-malt-400 py-12 text-center">Loading recipe…</div>;
   }
 
   if (error || !recipe) {
@@ -164,11 +164,11 @@ export function RecipeDetailPage() {
       <div className="space-y-4">
         <button
           onClick={() => navigate('/recipes')}
-          className="inline-flex items-center gap-1.5 text-sm text-slate-400 hover:text-white"
+          className="inline-flex items-center gap-1.5 text-sm text-malt-400 hover:text-white"
         >
           <ArrowLeft className="w-4 h-4" /> Back to My Recipes
         </button>
-        <div className="bg-slate-900 border border-rose-500/30 rounded-2xl p-6 text-rose-300 text-sm">
+        <div className="bg-malt-900 border border-rose-500/30 rounded-2xl p-6 text-rose-300 text-sm">
           Recipe not found.
         </div>
       </div>
@@ -190,13 +190,13 @@ export function RecipeDetailPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <button
           onClick={() => navigate('/recipes')}
-          className="inline-flex items-center gap-1.5 text-sm text-slate-400 hover:text-white"
+          className="inline-flex items-center gap-1.5 text-sm text-malt-400 hover:text-white"
         >
           <ArrowLeft className="w-4 h-4" /> Back to My Recipes
         </button>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-800 rounded-xl px-2 py-1">
-            <Scale className="w-3.5 h-3.5 text-slate-400" />
+          <div className="flex items-center gap-1.5 bg-malt-900 border border-malt-800 rounded-xl px-2 py-1">
+            <Scale className="w-3.5 h-3.5 text-malt-400" />
             <input
               type="number"
               step="0.5"
@@ -204,10 +204,10 @@ export function RecipeDetailPage() {
               value={scaleInput}
               onChange={(e) => setScaleInput(e.target.value)}
               placeholder={defaultScalePlaceholder}
-              className="w-14 bg-transparent text-xs font-mono text-slate-100 outline-none"
+              className="w-14 bg-transparent text-xs font-mono text-malt-100 outline-none"
               aria-label="Scale batch volume"
             />
-            <span className="text-[11px] text-slate-500">{prefs.unit_system === 'metric' ? 'L' : 'gal'}</span>
+            <span className="text-[11px] text-malt-500">{prefs.unit_system === 'metric' ? 'L' : 'gal'}</span>
             <button
               type="button"
               disabled={scaleMut.isPending || !(parseFloat(scaleInput) > 0)}
@@ -215,20 +215,20 @@ export function RecipeDetailPage() {
                 const v = parseFloat(scaleInput);
                 if (v > 0) scaleMut.mutate(v);
               }}
-              className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs font-semibold text-slate-200"
+              className="px-2 py-1 rounded-lg bg-malt-800 hover:bg-malt-700 disabled:opacity-40 text-xs font-semibold text-malt-200"
             >
               {scaleMut.isPending ? '…' : 'Scale'}
             </button>
           </div>
           <Link
             to={`/batches/schedule?addRecipe=${recipe.id}`}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 font-semibold text-sm"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-malt-800 hover:bg-malt-700 border border-malt-700 text-amber-300 font-semibold text-sm"
           >
             <CalendarClock className="w-4 h-4" /> Schedule Batch
           </Link>
           <Link
             to={`/recipes/${recipe.id}/edit`}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-malt-950 font-semibold text-sm"
           >
             <Pencil className="w-4 h-4" /> Edit Recipe
           </Link>
@@ -236,14 +236,14 @@ export function RecipeDetailPage() {
       </div>
 
       {/* Recipe Detail Card */}
-      <div className="bg-slate-900 border border-slate-700 rounded-2xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-800 space-y-2.5">
+      <div className="bg-malt-900 border border-malt-700 rounded-2xl overflow-hidden">
+        <div className="px-5 py-4 border-b border-malt-800 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3.5 min-w-0">
               <RecipeLogo logoUrl={recipe.logo_url} name={recipe.name} srm={recipe.color_srm} size="lg" />
               <div className="min-w-0 space-y-1">
                 <h1 className="font-bold text-lg truncate">{recipe.name}</h1>
-                <p className="text-xs text-slate-400 truncate">
+                <p className="text-xs text-malt-400 truncate">
                   {bjcp?.code ? `${bjcp.code} · ` : ''}
                   {bjcp?.name || recipe.style_name || 'No style'} · {recipe.author || 'Big Trees Brewing'} ·{' '}
                   {formatVolume(recipe.batch_size_ml, prefs)}
@@ -260,7 +260,7 @@ export function RecipeDetailPage() {
                     type="button"
                     disabled={logoBusy}
                     onClick={() => logoInputRef.current?.click()}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-xs font-medium text-slate-200 border border-slate-700"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-malt-800 hover:bg-malt-700 disabled:opacity-50 text-xs font-medium text-malt-200 border border-malt-700"
                   >
                     <ImagePlus className="w-3.5 h-3.5 text-amber-400" />
                     {uploadLogoMut.isPending
@@ -305,7 +305,7 @@ export function RecipeDetailPage() {
                   {sr.matched_count}/{sr.total_count} in stock
                 </button>
               )}
-              <span className="text-[11px] uppercase font-bold px-2.5 py-1 rounded-full bg-slate-800 text-slate-300">
+              <span className="text-[11px] uppercase font-bold px-2.5 py-1 rounded-full bg-malt-800 text-malt-300">
                 {recipe.status.replace('_', ' ')}
               </span>
             </div>
@@ -329,12 +329,12 @@ export function RecipeDetailPage() {
         <div className="p-5 space-y-5">
           {/* Short Write-Up Section (visible only on My Recipe Details) */}
           {editingWriteUp ? (
-            <div className="bg-slate-950/70 border border-amber-500/30 rounded-xl p-3.5 space-y-2.5">
+            <div className="bg-malt-950/70 border border-amber-500/30 rounded-xl p-3.5 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-xs uppercase font-semibold text-amber-300 inline-flex items-center gap-1.5">
                   <BookOpen className="w-3.5 h-3.5" /> Short Write-Up
                 </h3>
-                <span className="text-[11px] font-mono text-slate-400">
+                <span className="text-[11px] font-mono text-malt-400">
                   {writeUpDraft.length} / {WRITE_UP_MAX_LENGTH}
                 </span>
               </div>
@@ -344,7 +344,7 @@ export function RecipeDetailPage() {
                 value={writeUpDraft}
                 onChange={(e) => setWriteUpDraft(e.target.value)}
                 placeholder="Write a concise description of this beer — aroma, flavor profile, inspiration, or tasting blurb…"
-                className="w-full px-3 py-2.5 bg-slate-900 border border-slate-800 focus:border-amber-500/60 outline-none rounded-xl text-sm text-slate-200 placeholder:text-slate-500"
+                className="w-full px-3 py-2.5 bg-malt-900 border border-malt-800 focus:border-amber-500/60 outline-none rounded-xl text-sm text-malt-200 placeholder:text-malt-500"
               />
               {saveWriteUpMut.isError && (
                 <p className="text-xs text-rose-400">
@@ -359,7 +359,7 @@ export function RecipeDetailPage() {
                     setWriteUpDraft(recipe.write_up || '');
                     setEditingWriteUp(false);
                   }}
-                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-300"
+                  className="px-3 py-1.5 rounded-lg bg-malt-800 hover:bg-malt-700 text-xs font-medium text-malt-300"
                 >
                   Cancel
                 </button>
@@ -367,16 +367,16 @@ export function RecipeDetailPage() {
                   type="button"
                   disabled={saveWriteUpMut.isPending}
                   onClick={() => saveWriteUpMut.mutate()}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-semibold text-xs"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-malt-950 font-semibold text-xs"
                 >
                   <Save className="w-3.5 h-3.5" /> {saveWriteUpMut.isPending ? 'Saving…' : 'Save Write-Up'}
                 </button>
               </div>
             </div>
           ) : hasWriteUp ? (
-            <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 space-y-2">
+            <div className="bg-malt-950/70 border border-malt-800 rounded-xl p-4 space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-xs uppercase font-semibold text-slate-400 inline-flex items-center gap-1.5">
+                <h3 className="text-xs uppercase font-semibold text-malt-400 inline-flex items-center gap-1.5">
                   <BookOpen className="w-3.5 h-3.5 text-amber-400" /> Short Write-Up
                 </h3>
                 <div className="flex items-center gap-2">
@@ -389,20 +389,20 @@ export function RecipeDetailPage() {
                       setWriteUpDraft(recipe.write_up || '');
                       setEditingWriteUp(true);
                     }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-800 text-xs font-medium text-slate-300"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-malt-800/80 hover:bg-malt-800 text-xs font-medium text-malt-300"
                   >
                     <Pencil className="w-3 h-3" /> Edit
                   </button>
                 </div>
               </div>
-              <p className="text-sm text-slate-200 leading-relaxed whitespace-pre-line">
+              <p className="text-sm text-malt-200 leading-relaxed whitespace-pre-line">
                 {recipe.write_up}
               </p>
             </div>
           ) : (
-            <div className="flex items-center justify-between gap-3 bg-slate-950/40 border border-dashed border-slate-800 rounded-xl px-4 py-2.5">
-              <span className="text-xs text-slate-400 inline-flex items-center gap-1.5">
-                <BookOpen className="w-3.5 h-3.5 text-slate-500" />
+            <div className="flex items-center justify-between gap-3 bg-malt-950/40 border border-dashed border-malt-800 rounded-xl px-4 py-2.5">
+              <span className="text-xs text-malt-400 inline-flex items-center gap-1.5">
+                <BookOpen className="w-3.5 h-3.5 text-malt-500" />
                 No short write-up yet for this recipe.
               </span>
               <button
@@ -433,9 +433,9 @@ export function RecipeDetailPage() {
           />
 
           {/* Brewing Notes Section */}
-          <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5 space-y-2.5">
+          <div className="bg-malt-950/70 border border-malt-800 rounded-xl p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-xs uppercase font-semibold text-slate-400 inline-flex items-center gap-1.5">
+              <h3 className="text-xs uppercase font-semibold text-malt-400 inline-flex items-center gap-1.5">
                 <FileText className="w-3.5 h-3.5 text-amber-400" /> Brewing Notes
               </h3>
               <div className="flex items-center gap-2">
@@ -447,7 +447,7 @@ export function RecipeDetailPage() {
                     type="button"
                     disabled={saveNotesMut.isPending}
                     onClick={() => saveNotesMut.mutate()}
-                    className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-semibold text-xs"
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-malt-950 font-semibold text-xs"
                   >
                     <Save className="w-3.5 h-3.5" /> {saveNotesMut.isPending ? 'Saving…' : 'Save Notes'}
                   </button>
@@ -459,12 +459,12 @@ export function RecipeDetailPage() {
               value={notesDraft}
               onChange={(e) => setNotesDraft(e.target.value)}
               placeholder="Add brew day notes, tasting observations, water adjustments, or tweaks for next batch…"
-              className="w-full px-3 py-2.5 bg-slate-900 border border-slate-800 focus:border-amber-500/60 outline-none rounded-xl text-sm text-slate-200 placeholder:text-slate-500"
+              className="w-full px-3 py-2.5 bg-malt-900 border border-malt-800 focus:border-amber-500/60 outline-none rounded-xl text-sm text-malt-200 placeholder:text-malt-500"
             />
           </div>
         </div>
 
-        <div className="px-5 py-3.5 border-t border-slate-800 flex items-center justify-between gap-3">
+        <div className="px-5 py-3.5 border-t border-malt-800 flex items-center justify-between gap-3">
           <button
             onClick={() => deleteMut.mutate()}
             disabled={deleteMut.isPending}
@@ -474,7 +474,7 @@ export function RecipeDetailPage() {
           </button>
           <Link
             to={`/recipes/${recipe.id}/edit`}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-malt-950 font-semibold text-sm"
           >
             <Pencil className="w-4 h-4" /> Edit Recipe
           </Link>

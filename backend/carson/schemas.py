@@ -8,7 +8,7 @@ UnitKind = Literal["mass_g", "volume_ml", "count"]
 VesselType = Literal["fermenter", "keg"]
 VesselStatus = Literal["available", "in_use", "cleaning", "retired"]
 PlatformType = Literal["shopify", "odoo", "custom"]
-RecipeSourceType = Literal["brewfather", "aha", "beerxml", "beerjson", "manual"]
+RecipeSourceType = Literal["brewfather", "aha", "morebeer", "beerxml", "beerjson", "manual"]
 RecipeStatus = Literal["active", "house_regular", "seasonal", "archived"]
 MilledState = Literal["unmilled", "milled", "na"]
 
@@ -420,6 +420,10 @@ class AhaImportRequest(BaseModel):
     raw_text: str | None = None
 
 
+class MoreBeerPdfImportRequest(BaseModel):
+    url: str = Field(min_length=1)
+
+
 class BrewfatherSyncRequest(BaseModel):
     user_id: str | None = None
     api_key: str | None = None
@@ -808,6 +812,11 @@ class BatchIngredientPullIn(BaseModel):
     actual_pulled_quantity: float | None = Field(default=None, ge=0)
 
 
+class BatchIngredientSubstituteIn(BaseModel):
+    inventory_item_id: str | None = None
+    actual_pulled_quantity: float | None = Field(default=None, ge=0)
+
+
 class FermentationReadingIn(BaseModel):
     recorded_at: str | None = None
     gravity_sg: float | None = Field(default=None, gt=0.95, lt=1.25)
@@ -917,3 +926,76 @@ class BatchDetailOut(BatchSummaryOut):
     ingredients: list[BatchIngredientOut] = Field(default_factory=list)
     readings: list[FermentationReadingOut] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+# ---------------------------------------------------------------------------
+# Ask Carson (Antigravity Brewing Advisor Chat)
+# ---------------------------------------------------------------------------
+
+ChatFocusSource = Literal["recipe", "library"]
+ChatRole = Literal["user", "assistant"]
+
+
+class ChatContextCounts(BaseModel):
+    recipes: int = 0
+    inventory: int = 0
+    library: int = 0
+    active_batches: int = 0
+
+
+class ChatStatusOut(BaseModel):
+    available: bool
+    binary: str | None = None
+    model: str | None = None
+    context_counts: ChatContextCounts
+    error: str | None = None
+
+
+class ChatSessionCreate(BaseModel):
+    title: str | None = None
+    focus_source: ChatFocusSource | None = None
+    focus_recipe_id: str | None = None
+
+
+class ChatSessionUpdate(BaseModel):
+    title: str | None = None
+    focus_source: ChatFocusSource | None = None
+    focus_recipe_id: str | None = None
+    clear_focus: bool = False
+
+
+class ChatMessageOut(BaseModel):
+    id: str
+    session_id: str
+    role: ChatRole
+    content: str
+    context_summary: dict[str, Any] | None = None
+    created_at: str
+
+
+class ChatSessionSummaryOut(BaseModel):
+    id: str
+    title: str
+    agy_conversation_id: str | None = None
+    focus_source: ChatFocusSource | None = None
+    focus_recipe_id: str | None = None
+    focus_recipe_name: str | None = None
+    message_count: int = 0
+    last_message_preview: str = ""
+    created_at: str
+    updated_at: str
+
+
+class ChatSessionDetailOut(ChatSessionSummaryOut):
+    messages: list[ChatMessageOut] = Field(default_factory=list)
+
+
+class ChatMessageCreate(BaseModel):
+    content: str = Field(min_length=1, max_length=8000)
+    focus_source: ChatFocusSource | None = None
+    focus_recipe_id: str | None = None
+
+
+class ChatTurnOut(BaseModel):
+    session: ChatSessionSummaryOut
+    user_message: ChatMessageOut
+    assistant_message: ChatMessageOut
+    duration_seconds: float | None = None

@@ -343,7 +343,7 @@ export function BrewSchedulePage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Brew Schedule</h1>
-          <p className="text-sm text-slate-400">
+          <p className="text-sm text-malt-400">
             Plan multiple batches, check live inventory shortages in red, and generate supplier order lists.
           </p>
         </div>
@@ -354,7 +354,7 @@ export function BrewSchedulePage() {
             className={`px-3.5 py-2 min-h-[44px] rounded-xl text-sm font-medium border transition-colors ${
               activeView === 'current'
                 ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
-                : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-slate-100'
+                : 'bg-malt-900 text-malt-400 border-malt-800 hover:text-malt-100'
             }`}
           >
             Current Schedule ({draftEntries.length})
@@ -365,7 +365,7 @@ export function BrewSchedulePage() {
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] rounded-xl text-sm font-medium border transition-colors ${
               activeView === 'past'
                 ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
-                : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-slate-100'
+                : 'bg-malt-900 text-malt-400 border-malt-800 hover:text-malt-100'
             }`}
           >
             <History className="w-4 h-4" />
@@ -408,7 +408,7 @@ export function BrewSchedulePage() {
               type="button"
               onClick={handleCancelDraft}
               disabled={saveMutation.isPending}
-              className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[44px] rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-sm font-medium"
+              className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[44px] rounded-xl bg-malt-900 hover:bg-malt-800 border border-malt-700 text-malt-200 text-sm font-medium"
             >
               <RotateCcw className="w-4 h-4" />
               Cancel
@@ -417,7 +417,7 @@ export function BrewSchedulePage() {
               type="button"
               onClick={() => saveMutation.mutate()}
               disabled={saveMutation.isPending}
-              className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[44px] rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-semibold"
+              className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[44px] rounded-xl bg-amber-500 hover:bg-amber-400 text-malt-950 text-sm font-semibold"
             >
               <Save className="w-4 h-4" />
               {saveMutation.isPending ? 'Saving…' : 'Save Schedule'}
@@ -428,8 +428,8 @@ export function BrewSchedulePage() {
 
       {/* Save-before-Order prompt */}
       {showSavePrompt && (
-        <div className="bg-slate-900 border border-amber-500/50 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="text-sm text-slate-200">
+        <div className="bg-malt-900 border border-amber-500/50 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-sm text-malt-200">
             <strong>Save your schedule first?</strong> Order lists are generated from your saved Current Brew Schedule so
             supplier quantities stay in sync.
           </div>
@@ -437,7 +437,7 @@ export function BrewSchedulePage() {
             <button
               type="button"
               onClick={() => setShowSavePrompt(false)}
-              className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm"
+              className="px-3.5 py-2 rounded-xl bg-malt-800 hover:bg-malt-700 text-sm"
             >
               Not Now
             </button>
@@ -445,7 +445,7 @@ export function BrewSchedulePage() {
               type="button"
               onClick={() => generateOrdersMutation.mutate(true)}
               disabled={generateOrdersMutation.isPending}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-semibold"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-malt-950 text-sm font-semibold"
             >
               <ShoppingCart className="w-4 h-4" />
               {generateOrdersMutation.isPending ? 'Generating…' : 'Save & Generate Order List'}
@@ -457,16 +457,16 @@ export function BrewSchedulePage() {
       {activeView === 'current' ? (
         <div className="space-y-5">
           {/* Add Recipe to Schedule Bar */}
-          <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+          <section className="bg-malt-900 border border-malt-800 rounded-2xl p-4">
             <div className="flex flex-col md:flex-row md:items-end gap-3">
               <div className="flex-1 min-w-0">
-                <label className="block text-xs uppercase tracking-wider text-slate-400 font-medium mb-1.5">
+                <label className="block text-xs uppercase tracking-wider text-malt-400 font-medium mb-1.5">
                   Add Recipe from My Recipes (A–Z)
                 </label>
                 <select
                   value={selectedRecipeId}
                   onChange={(e) => setSelectedRecipeId(e.target.value)}
-                  className="w-full px-3.5 py-2.5 min-h-[46px] rounded-xl bg-slate-950 border border-slate-700 text-sm text-slate-100 focus:outline-none focus:border-amber-500/60"
+                  className="w-full px-3.5 py-2.5 min-h-[46px] rounded-xl bg-malt-950 border border-malt-700 text-sm text-malt-100 focus:outline-none focus:border-amber-500/60"
                 >
                   {sortedRecipes.length === 0 && <option value="">No recipes in My Recipes yet</option>}
                   {sortedRecipes.map((r) => (
@@ -477,27 +477,27 @@ export function BrewSchedulePage() {
                 </select>
               </div>
               <div className="w-full md:w-48">
-                <label className="block text-xs uppercase tracking-wider text-slate-400 font-medium mb-1.5">
+                <label className="block text-xs uppercase tracking-wider text-malt-400 font-medium mb-1.5">
                   Target Brew Date
                 </label>
                 <input
                   type="date"
                   value={selectedDate}
                   onChange={(e) => setSelectedDate(e.target.value)}
-                  className="w-full px-3.5 py-2.5 min-h-[46px] rounded-xl bg-slate-950 border border-slate-700 text-sm text-slate-100 focus:outline-none focus:border-amber-500/60"
+                  className="w-full px-3.5 py-2.5 min-h-[46px] rounded-xl bg-malt-950 border border-malt-700 text-sm text-malt-100 focus:outline-none focus:border-amber-500/60"
                 />
               </div>
               <button
                 type="button"
                 onClick={handleAddRecipe}
                 disabled={!selectedRecipeId}
-                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[46px] rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 text-sm font-semibold shrink-0"
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[46px] rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-malt-950 text-sm font-semibold shrink-0"
               >
                 <Plus className="w-4 h-4" />
                 Add to Schedule
               </button>
             </div>
-            <p className="text-[11px] text-slate-500 mt-2">
+            <p className="text-[11px] text-malt-500 mt-2">
               Internal planning dates inside Carson only (no external calendar sync). Beers dated before {todayLocal}{' '}
               automatically move to <strong>Past Brews</strong>.
             </p>
@@ -506,19 +506,19 @@ export function BrewSchedulePage() {
           {/* 2-Panel Workspace: Ordered Brew Queue (Left) + Aggregated Ingredients & Red-Shortage Impact (Right) */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
             {/* LEFT PANEL: Ordered Brew Queue */}
-            <section className="xl:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+            <section className="xl:col-span-5 bg-malt-900 border border-malt-800 rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="font-semibold text-slate-100 flex items-center gap-2">
+                <h2 className="font-semibold text-malt-100 flex items-center gap-2">
                   <CalendarClock className="w-4 h-4 text-amber-400" />
                   Planned Brew Queue ({draftEntries.length})
                 </h2>
-                <span className="text-xs text-slate-400">Sorted by date (soonest first)</span>
+                <span className="text-xs text-malt-400">Sorted by date (soonest first)</span>
               </div>
 
               {isLoading ? (
-                <div className="text-sm text-slate-400 py-8 text-center">Loading schedule…</div>
+                <div className="text-sm text-malt-400 py-8 text-center">Loading schedule…</div>
               ) : draftEntries.length === 0 ? (
-                <div className="bg-slate-950/60 border border-dashed border-slate-800 rounded-xl p-6 text-center text-sm text-slate-400">
+                <div className="bg-malt-950/60 border border-dashed border-malt-800 rounded-xl p-6 text-center text-sm text-malt-400">
                   No beers queued yet. Pick a recipe above and click <strong>Add to Schedule</strong>.
                 </div>
               ) : (
@@ -531,8 +531,8 @@ export function BrewSchedulePage() {
                         key={entry.key}
                         className={`rounded-xl p-3 border transition-colors ${
                           willMovePast
-                            ? 'bg-slate-950/80 border-amber-500/40'
-                            : 'bg-slate-950/70 border-slate-800 hover:border-slate-700'
+                            ? 'bg-malt-950/80 border-amber-500/40'
+                            : 'bg-malt-950/70 border-malt-800 hover:border-malt-700'
                         }`}
                       >
                         <div className="flex items-start gap-2.5">
@@ -556,22 +556,22 @@ export function BrewSchedulePage() {
                                 {meta.label}
                               </span>
                             </div>
-                            <div className="font-semibold text-sm text-slate-100 truncate mt-0.5">
+                            <div className="font-semibold text-sm text-malt-100 truncate mt-0.5">
                               {entry.recipe_name}
                             </div>
                             {entry.style_name && (
-                              <div className="text-xs text-slate-400 truncate">{entry.style_name}</div>
+                              <div className="text-xs text-malt-400 truncate">{entry.style_name}</div>
                             )}
 
                             <div className="mt-2.5 flex flex-wrap items-center gap-2">
                               <div className="flex items-center gap-1.5">
-                                <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                                <Calendar className="w-3.5 h-3.5 text-malt-400" />
                                 <input
                                   type="date"
                                   value={entry.scheduled_brew_date}
                                   onChange={(e) => handleDateChange(entry.key, e.target.value)}
                                   aria-label={`Brew date for ${entry.recipe_name}`}
-                                  className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-amber-500/50"
+                                  className="px-2 py-1 rounded-lg bg-malt-900 border border-malt-700 text-xs text-malt-100 focus:outline-none focus:border-amber-500/50"
                                 />
                               </div>
 
@@ -581,7 +581,7 @@ export function BrewSchedulePage() {
                                   onClick={() => handleRemove(idx)}
                                   aria-label={`Remove ${entry.recipe_name}`}
                                   title="Remove from schedule"
-                                  className="w-9 h-9 rounded-lg bg-slate-900 hover:bg-red-950/60 border border-slate-800 hover:border-red-500/40 flex items-center justify-center text-slate-400 hover:text-red-300"
+                                  className="w-9 h-9 rounded-lg bg-malt-900 hover:bg-red-950/60 border border-malt-800 hover:border-red-500/40 flex items-center justify-center text-malt-400 hover:text-red-300"
                                 >
                                   <Trash2 className="w-4 h-4" />
                                 </button>
@@ -595,7 +595,7 @@ export function BrewSchedulePage() {
                             )}
 
                             {entry.id && !isDirty && (
-                              <div className="mt-2 pt-2 border-t border-slate-800/80 flex items-center justify-between text-xs">
+                              <div className="mt-2 pt-2 border-t border-malt-800/80 flex items-center justify-between text-xs">
                                 <Link
                                   to={`/batches/${entry.id}?tab=prep`}
                                   className="text-amber-400 hover:underline inline-flex items-center gap-1 font-medium"
@@ -604,7 +604,7 @@ export function BrewSchedulePage() {
                                 </Link>
                                 <Link
                                   to={`/batches/${entry.id}?tab=brew`}
-                                  className="text-slate-400 hover:text-slate-200"
+                                  className="text-malt-400 hover:text-malt-200"
                                 >
                                   Brew Day →
                                 </Link>
@@ -620,11 +620,11 @@ export function BrewSchedulePage() {
 
               {/* Bottom Save / Cancel quick controls */}
               {draftEntries.length > 0 && isDirty && (
-                <div className="pt-2 border-t border-slate-800 flex items-center justify-end gap-2">
+                <div className="pt-2 border-t border-malt-800 flex items-center justify-end gap-2">
                   <button
                     type="button"
                     onClick={handleCancelDraft}
-                    className="px-3.5 py-2 min-h-[44px] rounded-xl bg-slate-800 hover:bg-slate-700 text-sm"
+                    className="px-3.5 py-2 min-h-[44px] rounded-xl bg-malt-800 hover:bg-malt-700 text-sm"
                   >
                     Cancel
                   </button>
@@ -632,7 +632,7 @@ export function BrewSchedulePage() {
                     type="button"
                     onClick={() => saveMutation.mutate()}
                     disabled={saveMutation.isPending}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[44px] rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-semibold"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[44px] rounded-xl bg-amber-500 hover:bg-amber-400 text-malt-950 text-sm font-semibold"
                   >
                     <Save className="w-4 h-4" />
                     {saveMutation.isPending ? 'Saving…' : 'Save Schedule'}
@@ -642,14 +642,14 @@ export function BrewSchedulePage() {
             </section>
 
             {/* RIGHT PANEL: Aggregated Ingredients & Live Inventory Impact */}
-            <section className="xl:col-span-7 bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4">
+            <section className="xl:col-span-7 bg-malt-900 border border-malt-800 rounded-2xl p-4 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
-                  <h2 className="font-semibold text-slate-100 flex items-center gap-2">
+                  <h2 className="font-semibold text-malt-100 flex items-center gap-2">
                     Aggregated Ingredients & Inventory Impact
                     {previewLoading && <span className="text-xs text-amber-400 font-normal">Updating…</span>}
                   </h2>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-xs text-malt-400">
                     Combined totals across all beers in Current Brew Schedule. Click any ingredient for supplier page or
                     expand for per-batch breakdown.
                   </p>
@@ -658,7 +658,7 @@ export function BrewSchedulePage() {
                   type="button"
                   onClick={handleGenerateOrderClick}
                   disabled={shortageCount === 0 || generateOrdersMutation.isPending}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 text-sm font-semibold shrink-0"
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-malt-950 text-sm font-semibold shrink-0"
                 >
                   <ShoppingCart className="w-4 h-4" />
                   {generateOrdersMutation.isPending ? 'Generating…' : 'Generate Order List'}
@@ -703,7 +703,7 @@ export function BrewSchedulePage() {
                     className={`px-2.5 py-1 rounded-lg text-xs font-medium border ${
                       catFilter === 'all'
                         ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
-                        : 'bg-slate-950 text-slate-400 border-slate-800'
+                        : 'bg-malt-950 text-malt-400 border-malt-800'
                     }`}
                   >
                     All ({impacts.length})
@@ -732,7 +732,7 @@ export function BrewSchedulePage() {
                         className={`px-2.5 py-1 rounded-lg text-xs font-medium border ${
                           catFilter === c
                             ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
-                            : 'bg-slate-950 text-slate-400 border-slate-800'
+                            : 'bg-malt-950 text-malt-400 border-malt-800'
                         }`}
                       >
                         {CAT_LABELS[c]} ({cnt})
@@ -744,7 +744,7 @@ export function BrewSchedulePage() {
 
               {/* Aggregated Ingredient Impact Table */}
               {filteredImpacts.length === 0 ? (
-                <div className="text-sm text-slate-400 py-8 text-center bg-slate-950/50 rounded-xl border border-slate-800">
+                <div className="text-sm text-malt-400 py-8 text-center bg-malt-950/50 rounded-xl border border-malt-800">
                   {impacts.length === 0
                     ? 'Add recipes to the Brew Schedule to see aggregated ingredient totals and inventory impact.'
                     : 'No ingredients match this filter.'}
@@ -763,7 +763,7 @@ export function BrewSchedulePage() {
                         className={`rounded-xl border transition-colors overflow-hidden ${
                           imp.has_shortage
                             ? 'bg-red-950/35 border-red-500/50'
-                            : 'bg-slate-950/60 border-slate-800'
+                            : 'bg-malt-950/60 border-malt-800'
                         }`}
                       >
                         <div className="p-3 flex flex-col sm:flex-row sm:items-center gap-2.5">
@@ -773,7 +773,7 @@ export function BrewSchedulePage() {
                               onClick={() =>
                                 setExpandedKeys((prev) => ({ ...prev, [imp.key]: !prev[imp.key] }))
                               }
-                              className="p-1 mt-0.5 rounded hover:bg-slate-800/80 text-slate-400 shrink-0"
+                              className="p-1 mt-0.5 rounded hover:bg-malt-800/80 text-malt-400 shrink-0"
                               aria-label="Toggle per-batch breakdown"
                             >
                               {isOpen ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
@@ -785,7 +785,7 @@ export function BrewSchedulePage() {
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className={`font-semibold text-sm hover:underline inline-flex items-center gap-1 ${
-                                    imp.has_shortage ? 'text-red-200' : 'text-slate-100'
+                                    imp.has_shortage ? 'text-red-200' : 'text-malt-100'
                                   }`}
                                 >
                                   {imp.ingredient_name}
@@ -802,7 +802,7 @@ export function BrewSchedulePage() {
                                   </span>
                                 )}
                               </div>
-                              <div className="text-xs text-slate-400 flex flex-wrap gap-x-2.5 gap-y-0.5 mt-0.5">
+                              <div className="text-xs text-malt-400 flex flex-wrap gap-x-2.5 gap-y-0.5 mt-0.5">
                                 <span className="capitalize">{imp.category}</span>
                                 <span>· {imp.supplier_name}</span>
                                 {imp.location_text && <span>· {imp.location_text}</span>}
@@ -816,19 +816,19 @@ export function BrewSchedulePage() {
                           {/* Quantities Grid */}
                           <div className="grid grid-cols-3 gap-3 text-right font-mono text-xs shrink-0 pl-7 sm:pl-0">
                             <div>
-                              <div className="text-[10px] uppercase text-slate-500">Need</div>
-                              <div className="font-semibold text-slate-100">
+                              <div className="text-[10px] uppercase text-malt-500">Need</div>
+                              <div className="font-semibold text-malt-100">
                                 {formatQuantity(imp.total_required, imp.unit_kind, imp.category, prefs)}
                               </div>
                             </div>
                             <div>
-                              <div className="text-[10px] uppercase text-slate-500">On Hand</div>
-                              <div className="text-slate-300">
+                              <div className="text-[10px] uppercase text-malt-500">On Hand</div>
+                              <div className="text-malt-300">
                                 {formatQuantity(imp.on_hand_quantity, imp.unit_kind, imp.category, prefs)}
                               </div>
                             </div>
                             <div>
-                              <div className="text-[10px] uppercase text-slate-500">Net Left</div>
+                              <div className="text-[10px] uppercase text-malt-500">Net Left</div>
                               <div
                                 className={`font-bold ${
                                   imp.has_shortage ? 'text-red-400' : 'text-emerald-400'
@@ -843,8 +843,8 @@ export function BrewSchedulePage() {
 
                         {/* Expandable Order-Aware Per-Batch Breakdown */}
                         {isOpen && (
-                          <div className="px-3 pb-3 pt-2 border-t border-slate-800/80 bg-slate-950/60 space-y-1.5">
-                            <div className="text-[11px] uppercase tracking-wider text-slate-500 font-medium">
+                          <div className="px-3 pb-3 pt-2 border-t border-malt-800/80 bg-malt-950/60 space-y-1.5">
+                            <div className="text-[11px] uppercase tracking-wider text-malt-500 font-medium">
                               Sequential Batch Demand (in Brew Queue Order)
                             </div>
                             {imp.contributions.map((c, ci) => {
@@ -859,13 +859,13 @@ export function BrewSchedulePage() {
                                 <div
                                   key={`${c.entry_key}-${ci}`}
                                   className={`flex items-center justify-between gap-2 text-xs px-2.5 py-1.5 rounded-lg ${
-                                    c.causes_shortage ? 'bg-red-950/40 text-red-200' : 'bg-slate-900/80 text-slate-300'
+                                    c.causes_shortage ? 'bg-red-950/40 text-red-200' : 'bg-malt-900/80 text-malt-300'
                                   }`}
                                 >
                                   <div className="truncate">
                                     <span className="font-mono text-amber-400 mr-1.5">#{c.schedule_order + 1}</span>
                                     <span className="font-medium">{c.recipe_name}</span>
-                                    <span className="text-slate-500 ml-2">({c.scheduled_brew_date})</span>
+                                    <span className="text-malt-500 ml-2">({c.scheduled_brew_date})</span>
                                   </div>
                                   <div className="flex items-center gap-3 font-mono shrink-0">
                                     <span>
@@ -895,13 +895,13 @@ export function BrewSchedulePage() {
         </div>
       ) : (
         /* PAST BREWS VIEW (scheduled_brew_date < today) */
-        <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+        <section className="bg-malt-900 border border-malt-800 rounded-2xl p-5 space-y-4">
           <div>
-            <h2 className="font-semibold text-slate-100 flex items-center gap-2">
+            <h2 className="font-semibold text-malt-100 flex items-center gap-2">
               <History className="w-4 h-4 text-amber-400" />
               Past Brews (Dated Before {todayLocal})
             </h2>
-            <p className="text-xs text-slate-400 mt-1">
+            <p className="text-xs text-malt-400 mt-1">
               Scheduled beers whose brew date has passed are automatically moved here and excluded from Current Brew
               Schedule totals and order lists. Change a brew date to {todayLocal} or later to move it back into the
               Current Brew Schedule, or delete it permanently.
@@ -909,7 +909,7 @@ export function BrewSchedulePage() {
           </div>
 
           {pastBrews.length === 0 ? (
-            <div className="text-sm text-slate-400 py-10 text-center bg-slate-950/50 rounded-xl border border-slate-800">
+            <div className="text-sm text-malt-400 py-10 text-center bg-malt-950/50 rounded-xl border border-malt-800">
               No past unbrewed scheduled beers.
             </div>
           ) : (
@@ -920,7 +920,7 @@ export function BrewSchedulePage() {
                 return (
                   <div
                     key={pb.id}
-                    className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    className="bg-malt-950/70 border border-malt-800 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                   >
                     <div className="flex items-start gap-3 min-w-0">
                       <SrmSwatch srm={pb.target_color_srm} />
@@ -929,10 +929,10 @@ export function BrewSchedulePage() {
                           <span className="font-mono text-xs font-bold text-amber-400">
                             {formatBatchCode(pb.batch_number)}
                           </span>
-                          <span className="text-xs text-slate-500">Original date: {pb.scheduled_brew_date}</span>
+                          <span className="text-xs text-malt-500">Original date: {pb.scheduled_brew_date}</span>
                         </div>
-                        <div className="font-semibold text-sm text-slate-100 truncate">{pb.recipe_name}</div>
-                        {pb.style_name && <div className="text-xs text-slate-400">{pb.style_name}</div>}
+                        <div className="font-semibold text-sm text-malt-100 truncate">{pb.recipe_name}</div>
+                        {pb.style_name && <div className="text-xs text-malt-400">{pb.style_name}</div>}
                       </div>
                     </div>
 
@@ -943,7 +943,7 @@ export function BrewSchedulePage() {
                         onChange={(e) =>
                           setPastDateEdits((prev) => ({ ...prev, [pb.id!]: e.target.value }))
                         }
-                        className="px-3 py-2 min-h-[42px] rounded-xl bg-slate-900 border border-slate-700 text-sm text-slate-100"
+                        className="px-3 py-2 min-h-[42px] rounded-xl bg-malt-900 border border-malt-700 text-sm text-malt-100"
                       />
                       <button
                         type="button"
@@ -953,8 +953,8 @@ export function BrewSchedulePage() {
                         disabled={reschedulePastMutation.isPending || editVal === pb.scheduled_brew_date}
                         className={`px-3.5 py-2 min-h-[42px] rounded-xl text-sm font-semibold disabled:opacity-40 ${
                           willReturn
-                            ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
-                            : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                            ? 'bg-emerald-500 hover:bg-emerald-400 text-malt-950'
+                            : 'bg-malt-800 hover:bg-malt-700 text-malt-200'
                         }`}
                       >
                         {willReturn ? 'Move to Current Schedule' : 'Update Date'}

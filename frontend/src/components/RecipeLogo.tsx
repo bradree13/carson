@@ -45,7 +45,7 @@ export function RecipeLogo({ logoUrl, name, srm, size = 'md', className = '' }: 
 
   return (
     <span
-      className={`inline-flex items-center justify-center bg-slate-950/90 border border-slate-700/80 p-0.5 shrink-0 overflow-hidden ${SIZE_CLASSES[size]} ${className}`}
+      className={`inline-flex items-center justify-center bg-malt-950/90 border border-malt-700/80 p-0.5 shrink-0 overflow-hidden ${SIZE_CLASSES[size]} ${className}`}
       title={`${name} logo`}
     >
       <img

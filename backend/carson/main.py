@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from carson import __version__
 from carson.config import FRONTEND_DIST_DIR
 from carson.db import init_db
-from carson.routers import batches, dashboard, equipment, inventory, library, orders, recipes, schedule, settings
+from carson.routers import batches, chat, dashboard, equipment, inventory, library, orders, recipes, schedule, settings
 
 
 @asynccontextmanager
@@ -48,6 +48,7 @@ def create_app() -> FastAPI:
     app.include_router(orders.router)
     app.include_router(batches.router)
     app.include_router(settings.router)
+    app.include_router(chat.router)
 
     # Serve compiled React PWA when frontend/dist exists
     if FRONTEND_DIST_DIR.is_dir():

@@ -209,17 +209,17 @@ export function QrLabelModal({ item, prefs = DEFAULT_UNITS, onClose }: QrLabelMo
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="bg-slate-900 border border-slate-700 w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl overflow-hidden flex flex-col max-h-[92vh]">
-        <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+    <div className="fixed inset-0 z-50 bg-stout-veil/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div className="bg-malt-900 border border-malt-700 w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl overflow-hidden flex flex-col max-h-[92vh]">
+        <div className="px-5 py-4 border-b border-malt-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <QrCode className="w-5 h-5 text-amber-400" />
             <div>
               <h2 className="font-bold text-base">1.5" × 1.5" QR Label</h2>
-              <p className="text-xs text-slate-400 truncate max-w-64">{item.name}</p>
+              <p className="text-xs text-malt-400 truncate max-w-64">{item.name}</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-2 text-slate-400 hover:text-white">
+          <button onClick={onClose} className="p-2 text-malt-400 hover:text-white">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -227,13 +227,13 @@ export function QrLabelModal({ item, prefs = DEFAULT_UNITS, onClose }: QrLabelMo
         <div className="p-5 overflow-y-auto space-y-4 text-sm">
           {/* Target URL Toggle */}
           <div className="space-y-1.5">
-            <div className="text-xs font-semibold text-slate-300">QR Code Destination Webpage</div>
-            <div className="grid grid-cols-2 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
+            <div className="text-xs font-semibold text-malt-300">QR Code Destination Webpage</div>
+            <div className="grid grid-cols-2 gap-1.5 bg-malt-950 p-1 rounded-xl border border-malt-800">
               <button
                 type="button"
                 onClick={() => setTarget('carson')}
                 className={`py-2 px-2 rounded-lg text-xs font-semibold transition-colors ${
-                  target === 'carson' ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-slate-200'
+                  target === 'carson' ? 'bg-amber-500 text-malt-950' : 'text-malt-400 hover:text-malt-200'
                 }`}
               >
                 Carson Ingredient Page
@@ -243,7 +243,7 @@ export function QrLabelModal({ item, prefs = DEFAULT_UNITS, onClose }: QrLabelMo
                 disabled={!vendorUrl}
                 onClick={() => setTarget('vendor')}
                 className={`py-2 px-2 rounded-lg text-xs font-semibold transition-colors disabled:opacity-40 ${
-                  target === 'vendor' ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-slate-200'
+                  target === 'vendor' ? 'bg-amber-500 text-malt-950' : 'text-malt-400 hover:text-malt-200'
                 }`}
               >
                 Vendor Page ({item.supplier_name || 'Link'})
@@ -261,11 +261,11 @@ export function QrLabelModal({ item, prefs = DEFAULT_UNITS, onClose }: QrLabelMo
 
           {/* True-to-Scale 1.5" x 1.5" Label Preview */}
           <div className="flex flex-col items-center py-2">
-            <div className="text-[11px] text-slate-400 mb-2 font-mono">
+            <div className="text-[11px] text-malt-400 mb-2 font-mono">
               Print Size: 1.50 in × 1.50 in
             </div>
             <div
-              className="bg-white text-black rounded-md shadow-lg border border-dashed border-slate-400 flex flex-col items-center justify-center overflow-hidden"
+              className="bg-white text-black rounded-md shadow-lg border border-dashed border-malt-400 flex flex-col items-center justify-center overflow-hidden"
               style={{ width: '1.5in', height: '1.5in', padding: includeCaption ? '0.06in' : '0.04in' }}
             >
               <div
@@ -283,7 +283,7 @@ export function QrLabelModal({ item, prefs = DEFAULT_UNITS, onClose }: QrLabelMo
               {includeCaption && (
                 <div className="w-full text-center mt-0.5 leading-tight px-0.5">
                   <div className="text-[10px] font-bold text-black truncate">{item.name}</div>
-                  <div className="text-[8.5px] text-slate-700 truncate">
+                  <div className="text-[8.5px] text-malt-700 truncate">
                     {[specBadge, item.location_text].filter(Boolean).join(' · ') || item.supplier_name}
                   </div>
                 </div>
@@ -292,9 +292,9 @@ export function QrLabelModal({ item, prefs = DEFAULT_UNITS, onClose }: QrLabelMo
           </div>
 
           {/* Print Options */}
-          <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-2.5 text-xs">
+          <div className="bg-malt-950/70 border border-malt-800 rounded-xl p-3 space-y-2.5 text-xs">
             <label className="flex items-center justify-between gap-2 cursor-pointer">
-              <span className="text-slate-300">Include ingredient name & spec inside 1.5" × 1.5" label</span>
+              <span className="text-malt-300">Include ingredient name & spec inside 1.5" × 1.5" label</span>
               <input
                 type="checkbox"
                 checked={includeCaption}
@@ -303,12 +303,12 @@ export function QrLabelModal({ item, prefs = DEFAULT_UNITS, onClose }: QrLabelMo
               />
             </label>
 
-            <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
-              <span className="text-slate-300">Printer format</span>
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-malt-800/80">
+              <span className="text-malt-300">Printer format</span>
               <select
                 value={printerMode}
                 onChange={(e) => setPrinterMode(e.target.value as 'paper' | 'thermal')}
-                className="px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-xs"
+                className="px-2.5 py-1.5 bg-malt-900 border border-malt-700 rounded-lg text-xs"
               >
                 <option value="paper">Standard Paper (1.5" × 1.5" cut box)</option>
                 <option value="thermal">Thermal Label Printer (1.5" × 1.5" page)</option>
@@ -317,12 +317,12 @@ export function QrLabelModal({ item, prefs = DEFAULT_UNITS, onClose }: QrLabelMo
           </div>
         </div>
 
-        <div className="px-5 py-3.5 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
+        <div className="px-5 py-3.5 border-t border-malt-800 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={handleDownloadPng}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium"
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-malt-800 hover:bg-malt-700 text-xs font-medium"
               title="Download 450x450px PNG (1.5 in @ 300 DPI)"
             >
               <Download className="w-3.5 h-3.5" /> PNG
@@ -330,7 +330,7 @@ export function QrLabelModal({ item, prefs = DEFAULT_UNITS, onClose }: QrLabelMo
             <button
               type="button"
               onClick={handleDownloadSvg}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium"
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-malt-800 hover:bg-malt-700 text-xs font-medium"
               title="Download 1.5in x 1.5in SVG"
             >
               <Download className="w-3.5 h-3.5" /> SVG
@@ -340,7 +340,7 @@ export function QrLabelModal({ item, prefs = DEFAULT_UNITS, onClose }: QrLabelMo
             type="button"
             onClick={handlePrint}
             disabled={!svgMarkup}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-semibold text-sm"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-malt-950 font-semibold text-sm"
           >
             <Printer className="w-4 h-4" /> Print 1.5" × 1.5" QR
           </button>

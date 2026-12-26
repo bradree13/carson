@@ -124,13 +124,13 @@ export function ServingKegTab({ batch, onNotify }: Props) {
     <div className="space-y-5">
       {/* Stage 5a: Package to Keg Form */}
       {batch.status !== 'serving' && batch.status !== 'completed' && (
-        <section className="bg-slate-900 border border-sky-500/40 rounded-2xl p-5 space-y-4">
+        <section className="bg-malt-900 border border-sky-500/40 rounded-2xl p-5 space-y-4">
           <div>
-            <h2 className="font-semibold text-lg text-slate-100 flex items-center gap-2">
+            <h2 className="font-semibold text-lg text-malt-100 flex items-center gap-2">
               <Beer className="w-5 h-5 text-sky-400" />
               Package to Keg
             </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <p className="text-xs text-malt-400 mt-0.5">
               Assign an available Keg ID, record Date Kegged & Final Gravity. Any occupied Fermenter will automatically
               be released.
             </p>
@@ -138,7 +138,7 @@ export function ServingKegTab({ batch, onNotify }: Props) {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             <div>
-              <label className="block text-xs uppercase text-slate-400 mb-1">Keg ID *</label>
+              <label className="block text-xs uppercase text-malt-400 mb-1">Keg ID *</label>
               <select
                 value={selectedKegId}
                 onChange={(e) => {
@@ -147,7 +147,7 @@ export function ServingKegTab({ batch, onNotify }: Props) {
                   const k = kegs.find((x) => x.id === id);
                   if (k?.tap_slot) setTapSlot(k.tap_slot);
                 }}
-                className="w-full px-3 py-2.5 min-h-[46px] rounded-xl bg-slate-950 border border-slate-700 text-sm text-slate-100"
+                className="w-full px-3 py-2.5 min-h-[46px] rounded-xl bg-malt-950 border border-malt-700 text-sm text-malt-100"
               >
                 <option value="">Select keg…</option>
                 {kegs.map((k) => (
@@ -158,16 +158,16 @@ export function ServingKegTab({ batch, onNotify }: Props) {
               </select>
             </div>
             <div>
-              <label className="block text-xs uppercase text-slate-400 mb-1">Date Kegged *</label>
+              <label className="block text-xs uppercase text-malt-400 mb-1">Date Kegged *</label>
               <input
                 type="date"
                 value={keggedAt}
                 onChange={(e) => setKeggedAt(e.target.value)}
-                className="w-full px-3 py-2.5 min-h-[46px] rounded-xl bg-slate-950 border border-slate-700 text-sm text-slate-100"
+                className="w-full px-3 py-2.5 min-h-[46px] rounded-xl bg-malt-950 border border-malt-700 text-sm text-malt-100"
               />
             </div>
             <div>
-              <label className="block text-xs uppercase text-slate-400 mb-1">
+              <label className="block text-xs uppercase text-malt-400 mb-1">
                 Final Gravity (SG){previewAbv != null ? ` · ${previewAbv}% ABV` : ''}
               </label>
               <input
@@ -175,11 +175,11 @@ export function ServingKegTab({ batch, onNotify }: Props) {
                 step="0.001"
                 value={fgInput}
                 onChange={(e) => setFgInput(e.target.value)}
-                className="w-full px-3 py-2.5 min-h-[46px] rounded-xl bg-slate-950 border border-slate-700 text-sm font-mono text-slate-100"
+                className="w-full px-3 py-2.5 min-h-[46px] rounded-xl bg-malt-950 border border-malt-700 text-sm font-mono text-malt-100"
               />
             </div>
             <div>
-              <label className="block text-xs uppercase text-slate-400 mb-1">
+              <label className="block text-xs uppercase text-malt-400 mb-1">
                 Carbonation (vol CO₂){suggestedPsi != null ? ` · ~${suggestedPsi} PSI @ 38°F` : ''}
               </label>
               <input
@@ -187,28 +187,28 @@ export function ServingKegTab({ batch, onNotify }: Props) {
                 step="0.1"
                 value={carbVol}
                 onChange={(e) => setCarbVol(e.target.value)}
-                className="w-full px-3 py-2.5 min-h-[46px] rounded-xl bg-slate-950 border border-slate-700 text-sm font-mono text-slate-100"
+                className="w-full px-3 py-2.5 min-h-[46px] rounded-xl bg-malt-950 border border-malt-700 text-sm font-mono text-malt-100"
               />
             </div>
             <div>
-              <label className="block text-xs uppercase text-slate-400 mb-1">Tap / Kegerator Slot</label>
+              <label className="block text-xs uppercase text-malt-400 mb-1">Tap / Kegerator Slot</label>
               <input
                 type="text"
                 value={tapSlot}
                 onChange={(e) => setTapSlot(e.target.value)}
                 placeholder="e.g. Tap 1"
-                className="w-full px-3 py-2.5 min-h-[46px] rounded-xl bg-slate-950 border border-slate-700 text-sm text-slate-100"
+                className="w-full px-3 py-2.5 min-h-[46px] rounded-xl bg-malt-950 border border-malt-700 text-sm text-malt-100"
               />
             </div>
             {batch.fermenter_code_snapshot && (
               <div>
-                <label className="block text-xs uppercase text-slate-400 mb-1">
+                <label className="block text-xs uppercase text-malt-400 mb-1">
                   Release {batch.fermenter_code_snapshot} As
                 </label>
                 <select
                   value={releaseFvStatus}
                   onChange={(e) => setReleaseFvStatus(e.target.value as 'cleaning' | 'available')}
-                  className="w-full px-3 py-2.5 min-h-[46px] rounded-xl bg-slate-950 border border-slate-700 text-sm text-slate-100"
+                  className="w-full px-3 py-2.5 min-h-[46px] rounded-xl bg-malt-950 border border-malt-700 text-sm text-malt-100"
                 >
                   <option value="cleaning">Needs Cleaning</option>
                   <option value="available">Available Immediately</option>
@@ -221,7 +221,7 @@ export function ServingKegTab({ batch, onNotify }: Props) {
             type="button"
             disabled={!selectedKegId || kegMutation.isPending}
             onClick={() => kegMutation.mutate()}
-            className="px-5 py-3 min-h-[48px] rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-slate-950 font-bold text-sm"
+            className="px-5 py-3 min-h-[48px] rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-malt-950 font-bold text-sm"
           >
             {kegMutation.isPending ? 'Packaging…' : 'Package to Keg & Move to Serving'}
           </button>
@@ -232,15 +232,15 @@ export function ServingKegTab({ batch, onNotify }: Props) {
       {(batch.status === 'serving' || batch.status === 'completed') && (
         <>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="bg-slate-900 border border-sky-500/40 rounded-2xl p-4">
-              <div className="text-xs uppercase text-slate-400">Keg ID</div>
+            <div className="bg-malt-900 border border-sky-500/40 rounded-2xl p-4">
+              <div className="text-xs uppercase text-malt-400">Keg ID</div>
               <div className="text-2xl font-mono font-bold text-sky-300 mt-1">
                 {batch.keg_code_snapshot || '—'}
               </div>
-              <div className="text-xs text-slate-400 mt-0.5">Kegged {batch.kegged_at?.slice(0, 10) || '—'}</div>
+              <div className="text-xs text-malt-400 mt-0.5">Kegged {batch.kegged_at?.slice(0, 10) || '—'}</div>
             </div>
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-              <div className="text-xs uppercase text-slate-400">Final ABV</div>
+            <div className="bg-malt-900 border border-malt-800 rounded-2xl p-4">
+              <div className="text-xs uppercase text-malt-400">Final ABV</div>
               <div className="text-2xl font-mono font-bold text-amber-300 mt-1">
                 {batch.actual_abv_pct != null
                   ? `${batch.actual_abv_pct.toFixed(1)}%`
@@ -248,23 +248,23 @@ export function ServingKegTab({ batch, onNotify }: Props) {
                   ? `${batch.target_abv_pct.toFixed(1)}%`
                   : '—'}
               </div>
-              <div className="text-xs text-slate-400 font-mono">
+              <div className="text-xs text-malt-400 font-mono">
                 OG {(batch.actual_og ?? batch.target_og)?.toFixed(3) ?? '—'} → FG {batch.actual_fg?.toFixed(3) ?? '—'}
               </div>
             </div>
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-              <div className="text-xs uppercase text-slate-400">Carbonation</div>
-              <div className="text-2xl font-mono font-bold text-slate-100 mt-1">
+            <div className="bg-malt-900 border border-malt-800 rounded-2xl p-4">
+              <div className="text-xs uppercase text-malt-400">Carbonation</div>
+              <div className="text-2xl font-mono font-bold text-malt-100 mt-1">
                 {batch.carbonation_vol_co2 != null ? `${batch.carbonation_vol_co2.toFixed(1)} vol` : '—'}
               </div>
               {batch.carbonation_vol_co2 != null && (
-                <div className="text-xs text-slate-400 font-mono">
+                <div className="text-xs text-malt-400 font-mono">
                   ~{calcPsiAt38F(batch.carbonation_vol_co2)} PSI @ 38°F
                 </div>
               )}
             </div>
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-              <div className="text-xs uppercase text-slate-400">
+            <div className="bg-malt-900 border border-malt-800 rounded-2xl p-4">
+              <div className="text-xs uppercase text-malt-400">
                 {batch.status === 'completed' ? 'Kicked Date' : 'Days on Tap'}
               </div>
               <div className="text-2xl font-mono font-bold text-emerald-300 mt-1">
@@ -276,20 +276,20 @@ export function ServingKegTab({ batch, onNotify }: Props) {
           </div>
 
           {/* Tasting Notes */}
-          <section className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
-            <h3 className="font-semibold text-slate-100">Tasting Notes</h3>
+          <section className="bg-malt-900 border border-malt-800 rounded-2xl p-5 space-y-3">
+            <h3 className="font-semibold text-malt-100">Tasting Notes</h3>
             <textarea
               rows={3}
               value={tastingNotes}
               onChange={(e) => setTastingNotes(e.target.value)}
               placeholder="Aroma, clarity, head retention, bitterness balance, tweaks for next brew..."
-              className="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-slate-100"
+              className="w-full px-3 py-2.5 rounded-xl bg-malt-950 border border-malt-700 text-sm text-malt-100"
             />
             <button
               type="button"
               onClick={() => saveNotesMutation.mutate()}
               disabled={saveNotesMutation.isPending}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl bg-slate-800 hover:bg-slate-700 text-sm font-medium text-slate-100"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl bg-malt-800 hover:bg-malt-700 text-sm font-medium text-malt-100"
             >
               <Save className="w-4 h-4" />
               Save Tasting Notes
@@ -298,35 +298,35 @@ export function ServingKegTab({ batch, onNotify }: Props) {
 
           {/* Mark Keg Kicked / Complete Batch */}
           {batch.status === 'serving' ? (
-            <section className="bg-slate-900 border border-amber-500/35 rounded-2xl p-5 space-y-4">
+            <section className="bg-malt-900 border border-amber-500/35 rounded-2xl p-5 space-y-4">
               <div>
-                <h3 className="font-semibold text-slate-100 flex items-center gap-2">
+                <h3 className="font-semibold text-malt-100 flex items-center gap-2">
                   <Flag className="w-4 h-4 text-amber-400" />
                   Mark Keg Kicked / Complete Batch
                 </h3>
-                <p className="text-xs text-slate-400 mt-0.5">
+                <p className="text-xs text-malt-400 mt-0.5">
                   Records the kicked date, releases <strong>{batch.keg_code_snapshot}</strong>, and archives this batch
                   into brew history.
                 </p>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs uppercase text-slate-400 mb-1">Kicked Date</label>
+                  <label className="block text-xs uppercase text-malt-400 mb-1">Kicked Date</label>
                   <input
                     type="date"
                     value={kickedAt}
                     onChange={(e) => setKickedAt(e.target.value)}
-                    className="w-full px-3 py-2.5 min-h-[46px] rounded-xl bg-slate-950 border border-slate-700 text-sm text-slate-100"
+                    className="w-full px-3 py-2.5 min-h-[46px] rounded-xl bg-malt-950 border border-malt-700 text-sm text-malt-100"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs uppercase text-slate-400 mb-1">
+                  <label className="block text-xs uppercase text-malt-400 mb-1">
                     Release {batch.keg_code_snapshot} As
                   </label>
                   <select
                     value={releaseKegStatus}
                     onChange={(e) => setReleaseKegStatus(e.target.value as 'cleaning' | 'available')}
-                    className="w-full px-3 py-2.5 min-h-[46px] rounded-xl bg-slate-950 border border-slate-700 text-sm text-slate-100"
+                    className="w-full px-3 py-2.5 min-h-[46px] rounded-xl bg-malt-950 border border-malt-700 text-sm text-malt-100"
                   >
                     <option value="cleaning">Needs Cleaning</option>
                     <option value="available">Available Immediately</option>
@@ -341,7 +341,7 @@ export function ServingKegTab({ batch, onNotify }: Props) {
                     kickMutation.mutate();
                   }
                 }}
-                className="px-5 py-3 min-h-[48px] rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm"
+                className="px-5 py-3 min-h-[48px] rounded-xl bg-amber-500 hover:bg-amber-400 text-malt-950 font-bold text-sm"
               >
                 {kickMutation.isPending ? 'Archiving…' : 'Mark Keg Kicked & Complete Batch'}
               </button>
