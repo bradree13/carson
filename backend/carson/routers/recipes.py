@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import hashlib
 import json
+from pathlib import Path
 import sqlite3
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, File, HTTPException, Query, Request, Response, UploadFile
 
 from carson.db import get_db, new_id, utc_now
 from carson.engine.brewing import (
@@ -19,6 +21,7 @@ from carson.schemas import (
     RecipeCalculateRequest,
     RecipeCalculationResult,
     RecipeIn,
+    RecipeMetadataPatchIn,
     RecipeOut,
     RecipeScaleRequest,
     RecipeSpec,
@@ -26,6 +29,51 @@ from carson.schemas import (
 )
 
 router = APIRouter(prefix="/api/v1/recipes", tags=["recipes"])
+
+MAX_LOGO_BYTES = 2 * 1024 * 1024  # 2 MiB
+
+_RECIPE_SELECT = """
+    SELECT r.*, rl.sha256 AS logo_sha256
+    FROM recipes r
+    LEFT JOIN recipe_logos rl ON rl.recipe_id = r.id
+"""
+
+
+def format_recipe_logo_url(recipe_id: str, sha256: str | None) -> str | None:
+    if not sha256:
+        return None
+    return f"/api/v1/recipes/{recipe_id}/logo?v={sha256[:12]}"
+
+
+def _detect_image_mime(data: bytes) -> str | None:
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    return None
+
+
+def _etag_matches(if_none_match: str | None, sha256: str) -> bool:
+    if not if_none_match:
+        return False
+    target = f'"{sha256}"'
+    for raw_tag in if_none_match.split(","):
+        tag = raw_tag.strip()
+        if tag == "*":
+            return True
+        if tag.startswith("W/"):
+            tag = tag[2:].strip()
+        if tag == target or tag == sha256:
+            return True
+    return False
+
+
+def _fetch_recipe_row(conn: sqlite3.Connection, recipe_id: str) -> sqlite3.Row | None:
+    return conn.execute(f"{_RECIPE_SELECT} WHERE r.id = ?", (recipe_id,)).fetchone()
 
 
 def _compute_stock_readiness(conn: sqlite3.Connection, spec: RecipeSpec) -> StockReadiness:
@@ -141,10 +189,13 @@ def _row_to_recipe_out(conn: sqlite3.Connection, row: sqlite3.Row) -> RecipeOut:
     d = dict(row)
     spec = RecipeSpec(**json.loads(d.pop("recipe_spec_json")))
     tags = json.loads(d.pop("tags_json", "[]") or "[]")
+    logo_sha256 = d.pop("logo_sha256", None)
+    d["write_up"] = d.get("write_up") or ""
     readiness = _compute_stock_readiness(conn, spec)
     links = _resolve_ingredient_links(conn, spec)
     return RecipeOut(
         **d,
+        logo_url=format_recipe_logo_url(str(d["id"]), logo_sha256),
         recipe_spec=spec,
         tags=tags,
         stock_readiness=readiness,
@@ -181,15 +232,18 @@ def list_recipes(
     params: list[Any] = []
     if q:
         like = f"%{q.lower()}%"
-        clauses.append("(LOWER(name) LIKE ? OR LOWER(style_name) LIKE ? OR LOWER(author) LIKE ?)")
+        clauses.append("(LOWER(r.name) LIKE ? OR LOWER(r.style_name) LIKE ? OR LOWER(r.author) LIKE ?)")
         params.extend([like, like, like])
     if status and status != "all":
-        clauses.append("status = ?")
+        clauses.append("r.status = ?")
         params.append(status)
 
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     with get_db() as conn:
-        rows = conn.execute(f"SELECT * FROM recipes {where} ORDER BY LOWER(name) ASC, name ASC", params).fetchall()
+        rows = conn.execute(
+            f"{_RECIPE_SELECT} {where} ORDER BY LOWER(r.name) ASC, r.name ASC",
+            params,
+        ).fetchall()
         return [_row_to_recipe_out(conn, r) for r in rows]
 
 
@@ -237,7 +291,7 @@ def calculate_recipe(req: RecipeCalculateRequest) -> RecipeCalculationResult:
 @router.get("/{recipe_id}", response_model=RecipeOut)
 def get_recipe(recipe_id: str) -> RecipeOut:
     with get_db() as conn:
-        row = conn.execute("SELECT * FROM recipes WHERE id = ?", (recipe_id,)).fetchone()
+        row = _fetch_recipe_row(conn, recipe_id)
         if not row:
             raise HTTPException(status_code=404, detail="Recipe not found")
         return _row_to_recipe_out(conn, row)
@@ -263,8 +317,8 @@ def create_recipe(payload: RecipeIn) -> RecipeOut:
                 id, source_library_id, equipment_profile_id, name, author, style_name,
                 recipe_type, status, batch_size_ml, boil_time_min, efficiency_pct,
                 og, fg, abv_pct, ibu, color_srm, recipe_spec_json, tags_json, rating,
-                notes, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                write_up, notes, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 rid, payload.source_library_id, payload.equipment_profile_id or eq.get("id"),
@@ -272,10 +326,11 @@ def create_recipe(payload: RecipeIn) -> RecipeOut:
                 payload.status, payload.batch_size_ml, payload.boil_time_min, payload.efficiency_pct,
                 summary.og, summary.fg, summary.abv_pct, summary.ibu, summary.color_srm,
                 json.dumps(spec_dict), json.dumps(payload.tags), payload.rating,
-                payload.notes, now, now,
+                payload.write_up, payload.notes, now, now,
             ),
         )
-        row = conn.execute("SELECT * FROM recipes WHERE id = ?", (rid,)).fetchone()
+        row = _fetch_recipe_row(conn, rid)
+        assert row is not None
         return _row_to_recipe_out(conn, row)
 
 
@@ -301,7 +356,7 @@ def update_recipe(recipe_id: str, payload: RecipeIn) -> RecipeOut:
                 equipment_profile_id=?, name=?, author=?, style_name=?, recipe_type=?,
                 status=?, batch_size_ml=?, boil_time_min=?, efficiency_pct=?,
                 og=?, fg=?, abv_pct=?, ibu=?, color_srm=?,
-                recipe_spec_json=?, tags_json=?, rating=?, notes=?, updated_at=?
+                recipe_spec_json=?, tags_json=?, rating=?, write_up=?, notes=?, updated_at=?
             WHERE id=?
             """,
             (
@@ -310,10 +365,128 @@ def update_recipe(recipe_id: str, payload: RecipeIn) -> RecipeOut:
                 payload.batch_size_ml, payload.boil_time_min, payload.efficiency_pct,
                 summary.og, summary.fg, summary.abv_pct, summary.ibu, summary.color_srm,
                 json.dumps(spec_dict), json.dumps(payload.tags), payload.rating,
-                payload.notes, now, recipe_id,
+                payload.write_up, payload.notes, now, recipe_id,
             ),
         )
-        row = conn.execute("SELECT * FROM recipes WHERE id = ?", (recipe_id,)).fetchone()
+        row = _fetch_recipe_row(conn, recipe_id)
+        assert row is not None
+        return _row_to_recipe_out(conn, row)
+
+
+@router.patch("/{recipe_id}", response_model=RecipeOut)
+def patch_recipe_metadata(recipe_id: str, payload: RecipeMetadataPatchIn) -> RecipeOut:
+    with get_db() as conn:
+        existing = conn.execute("SELECT id FROM recipes WHERE id = ?", (recipe_id,)).fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Recipe not found")
+
+        updates: list[str] = []
+        params: list[Any] = []
+        if payload.write_up is not None:
+            updates.append("write_up = ?")
+            params.append(payload.write_up)
+        if payload.notes is not None:
+            updates.append("notes = ?")
+            params.append(payload.notes)
+
+        if updates:
+            updates.append("updated_at = ?")
+            params.append(utc_now())
+            params.append(recipe_id)
+            conn.execute(f"UPDATE recipes SET {', '.join(updates)} WHERE id = ?", params)
+
+        row = _fetch_recipe_row(conn, recipe_id)
+        assert row is not None
+        return _row_to_recipe_out(conn, row)
+
+
+@router.post("/{recipe_id}/logo", response_model=RecipeOut)
+async def upload_recipe_logo(recipe_id: str, file: UploadFile = File(...)) -> RecipeOut:
+    with get_db() as conn:
+        existing = conn.execute("SELECT id FROM recipes WHERE id = ?", (recipe_id,)).fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Recipe not found")
+
+    data = await file.read(MAX_LOGO_BYTES + 1)
+    if not data:
+        raise HTTPException(status_code=400, detail="Logo file is empty")
+    if len(data) > MAX_LOGO_BYTES:
+        raise HTTPException(status_code=413, detail="Logo file exceeds maximum size of 2 MB")
+
+    content_type = _detect_image_mime(data)
+    if content_type is None:
+        raise HTTPException(
+            status_code=415,
+            detail="Unsupported image format. Please upload a PNG, JPEG, WebP, or GIF image.",
+        )
+
+    digest = hashlib.sha256(data).hexdigest()
+    filename = Path(file.filename or "").name[:255]
+    now = utc_now()
+
+    with get_db() as conn:
+        existing = conn.execute("SELECT id FROM recipes WHERE id = ?", (recipe_id,)).fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Recipe not found")
+
+        conn.execute(
+            """
+            INSERT INTO recipe_logos (recipe_id, content_type, filename, size_bytes, sha256, data, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(recipe_id) DO UPDATE SET
+                content_type = excluded.content_type,
+                filename = excluded.filename,
+                size_bytes = excluded.size_bytes,
+                sha256 = excluded.sha256,
+                data = excluded.data,
+                updated_at = excluded.updated_at
+            """,
+            (recipe_id, content_type, filename, len(data), digest, sqlite3.Binary(data), now),
+        )
+        conn.execute("UPDATE recipes SET updated_at = ? WHERE id = ?", (now, recipe_id))
+        row = _fetch_recipe_row(conn, recipe_id)
+        assert row is not None
+        return _row_to_recipe_out(conn, row)
+
+
+@router.get("/{recipe_id}/logo")
+def get_recipe_logo(
+    recipe_id: str,
+    request: Request,
+    v: str | None = Query(default=None),
+) -> Response:
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT content_type, sha256, data FROM recipe_logos WHERE recipe_id = ?",
+            (recipe_id,),
+        ).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Recipe logo not found")
+
+    sha256 = str(row["sha256"])
+    headers = {
+        "ETag": f'"{sha256}"',
+        "Cache-Control": "public, max-age=31536000, immutable" if v else "no-cache",
+        "X-Content-Type-Options": "nosniff",
+    }
+    if _etag_matches(request.headers.get("if-none-match"), sha256):
+        return Response(status_code=304, headers=headers)
+
+    return Response(content=bytes(row["data"]), media_type=str(row["content_type"]), headers=headers)
+
+
+@router.delete("/{recipe_id}/logo", response_model=RecipeOut)
+def delete_recipe_logo(recipe_id: str) -> RecipeOut:
+    now = utc_now()
+    with get_db() as conn:
+        existing = conn.execute("SELECT id FROM recipes WHERE id = ?", (recipe_id,)).fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Recipe not found")
+
+        conn.execute("DELETE FROM recipe_logos WHERE recipe_id = ?", (recipe_id,))
+        conn.execute("UPDATE recipes SET updated_at = ? WHERE id = ?", (now, recipe_id))
+        row = _fetch_recipe_row(conn, recipe_id)
+        assert row is not None
         return _row_to_recipe_out(conn, row)
 
 
@@ -359,7 +532,8 @@ def scale_recipe(recipe_id: str, req: RecipeScaleRequest) -> RecipeOut:
                 json.dumps(scaled_spec), now, recipe_id,
             ),
         )
-        updated = conn.execute("SELECT * FROM recipes WHERE id = ?", (recipe_id,)).fetchone()
+        updated = _fetch_recipe_row(conn, recipe_id)
+        assert updated is not None
         return _row_to_recipe_out(conn, updated)
 
 

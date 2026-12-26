@@ -318,7 +318,9 @@ export interface Recipe {
   recipe_spec: RecipeSpec;
   tags: string[];
   rating?: number | null;
+  write_up: string;
   notes: string;
+  logo_url?: string | null;
   stock_readiness?: StockReadiness | null;
   ingredient_links?: Record<string, IngredientInventoryMeta>;
   created_at: string;
@@ -967,6 +969,24 @@ export const api = {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
+    }),
+  patchRecipeMetadata: (id: string, payload: { write_up?: string; notes?: string }) =>
+    request<Recipe>(`/api/v1/recipes/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  uploadRecipeLogo: (id: string, file: File) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return request<Recipe>(`/api/v1/recipes/${id}/logo`, {
+      method: 'POST',
+      body: fd,
+    });
+  },
+  deleteRecipeLogo: (id: string) =>
+    request<Recipe>(`/api/v1/recipes/${id}/logo`, {
+      method: 'DELETE',
     }),
   calculateRecipe: (payload: {
     recipe_spec: RecipeSpec;

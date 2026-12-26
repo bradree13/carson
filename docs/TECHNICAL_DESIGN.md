@@ -351,8 +351,21 @@ CREATE TABLE recipes (
     recipe_spec_json        TEXT NOT NULL,
     tags_json               TEXT NOT NULL DEFAULT '[]',
     rating                  INTEGER CHECK (rating BETWEEN 1 AND 5),
-    notes                   TEXT DEFAULT '',
+    write_up                TEXT NOT NULL DEFAULT '',  -- Short beer description shown on My Recipe Details
+    notes                   TEXT DEFAULT '',           -- Technical brewing notes
     created_at              TEXT NOT NULL,
+    updated_at              TEXT NOT NULL
+);
+
+CREATE TABLE recipe_logos (
+    recipe_id               TEXT PRIMARY KEY REFERENCES recipes(id) ON DELETE CASCADE,
+    content_type            TEXT NOT NULL CHECK (
+                                content_type IN ('image/png', 'image/jpeg', 'image/webp', 'image/gif')
+                            ),
+    filename                TEXT NOT NULL DEFAULT '',
+    size_bytes              INTEGER NOT NULL CHECK (size_bytes > 0),
+    sha256                  TEXT NOT NULL,
+    data                    BLOB NOT NULL,
     updated_at              TEXT NOT NULL
 );
 
@@ -1113,9 +1126,13 @@ When the user pastes any supplier product link into the Inventory or Order form:
 | | `POST /api/v1/library` | Commit verified import into `library_recipes` |
 | | `POST /api/v1/library/{id}/convert-preview` | Run Antigravity (`agy`) + live vendor search conversion preview (with grain Lovibond ratings) |
 | | `POST /api/v1/library/{id}/promote` | Promote Library recipe into active `recipes` table with mapped `inventory_item_id`s |
-| **Recipes** | `GET /api/v1/recipes` | List curated recipes (`LOWER(name) ASC`) with live `stock_readiness` and `ingredient_links` (vendor URL, location, stock qty) |
-| | `GET /api/v1/recipes/{id}` | Full recipe detail with live `stock_readiness` and `ingredient_links` |
-| | `POST /api/v1/recipes` / `PUT /api/v1/recipes/{id}` | Create or update recipe & notes (auto-recalculates OG/FG/IBU/SRM/ABV) |
+| **Recipes** | `GET /api/v1/recipes` | List curated recipes (`LOWER(name) ASC`) with `logo_url`, `write_up`, live `stock_readiness`, and `ingredient_links` (vendor URL, location, stock qty) |
+| | `GET /api/v1/recipes/{id}` | Full recipe detail with `logo_url`, `write_up`, live `stock_readiness`, and `ingredient_links` |
+| | `POST /api/v1/recipes` / `PUT /api/v1/recipes/{id}` | Create or update recipe, `write_up`, and `notes` (auto-recalculates OG/FG/IBU/SRM/ABV) |
+| | `PATCH /api/v1/recipes/{id}` | Partial metadata update for `write_up` (max 1000 chars) and/or `notes` without recalculating recipe spec |
+| | `POST /api/v1/recipes/{id}/logo` | Upload or replace recipe logo (PNG/JPEG/WebP/GIF verified by magic bytes, max 2 MiB, stored in `recipe_logos`) |
+| | `GET /api/v1/recipes/{id}/logo` | Serve stored recipe logo bytes with `ETag`/`If-None-Match` (`304`), `X-Content-Type-Options: nosniff`, and cache-busted `?v=` immutability |
+| | `DELETE /api/v1/recipes/{id}/logo` | Remove recipe logo and return updated `RecipeOut` (`logo_url: null`) |
 | | `POST /api/v1/recipes/calculate` | Stateless live math + water/mash preview applying saved `water_equations` settings |
 | | `POST /api/v1/recipes/{id}/scale` | Scale recipe to target batch volume & equipment efficiency |
 | **Inventory** | `GET /api/v1/inventory` | List items (filter by `category`, `location`, `vendor`, `q`, `low_stock`), includes `reserved` & `available` |

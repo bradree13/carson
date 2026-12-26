@@ -5,6 +5,7 @@ from typing import Any
 from fastapi import APIRouter
 
 from carson.db import get_db
+from carson.routers.recipes import format_recipe_logo_url
 
 router = APIRouter(prefix="/api/v1/dashboard", tags=["dashboard"])
 
@@ -58,19 +59,27 @@ def get_dashboard() -> dict[str, Any]:
                 """
             ).fetchall()
         }
-        keg_batches = {
-            r["keg_vessel_id"]: dict(r)
-            for r in conn.execute(
-                """
-                SELECT b.id, b.batch_number, b.name, b.keg_vessel_id,
-                       b.kegged_at, b.actual_fg, b.actual_abv_pct, b.target_abv_pct,
-                       b.carbonation_vol_co2, b.target_color_srm, COALESCE(rec.style_name, '') AS style_name
-                FROM batches b
-                LEFT JOIN recipes rec ON rec.id = b.recipe_id
-                WHERE b.status = 'serving' AND b.keg_vessel_id IS NOT NULL
-                """
-            ).fetchall()
-        }
+        keg_batches: dict[str, dict[str, Any]] = {}
+        for r in conn.execute(
+            """
+            SELECT b.id, b.batch_number, b.name, b.recipe_id, b.keg_vessel_id,
+                   b.kegged_at, b.actual_fg, b.actual_abv_pct, b.target_abv_pct,
+                   b.carbonation_vol_co2, b.target_color_srm, COALESCE(rec.style_name, '') AS style_name,
+                   rl.sha256 AS logo_sha256
+            FROM batches b
+            LEFT JOIN recipes rec ON rec.id = b.recipe_id
+            LEFT JOIN recipe_logos rl ON rl.recipe_id = rec.id
+            WHERE b.status = 'serving' AND b.keg_vessel_id IS NOT NULL
+            """
+        ).fetchall():
+            item = dict(r)
+            logo_sha256 = item.pop("logo_sha256", None)
+            item["logo_url"] = (
+                format_recipe_logo_url(str(item["recipe_id"]), logo_sha256)
+                if item.get("recipe_id")
+                else None
+            )
+            keg_batches[item["keg_vessel_id"]] = item
 
         fermenters = []
         for r in conn.execute(
@@ -134,18 +143,22 @@ def get_dashboard() -> dict[str, Any]:
             "SELECT COUNT(*) FROM order_items WHERE status IN ('needed', 'ordered')"
         ).fetchone()[0]
 
-        recent_recipes = [
-            dict(r)
-            for r in conn.execute(
-                """
-                SELECT id, name, style_name, status, og, fg, abv_pct, ibu, color_srm, batch_size_ml, updated_at
-                FROM recipes
-                WHERE status != 'archived'
-                ORDER BY updated_at DESC
-                LIMIT 6
-                """
-            ).fetchall()
-        ]
+        recent_recipes = []
+        for r in conn.execute(
+            """
+            SELECT r.id, r.name, r.style_name, r.status, r.og, r.fg, r.abv_pct, r.ibu,
+                   r.color_srm, r.batch_size_ml, r.updated_at, rl.sha256 AS logo_sha256
+            FROM recipes r
+            LEFT JOIN recipe_logos rl ON rl.recipe_id = r.id
+            WHERE r.status != 'archived'
+            ORDER BY r.updated_at DESC
+            LIMIT 6
+            """
+        ).fetchall():
+            item = dict(r)
+            logo_sha256 = item.pop("logo_sha256", None)
+            item["logo_url"] = format_recipe_logo_url(str(item["id"]), logo_sha256)
+            recent_recipes.append(item)
 
     return {
         "counts": {

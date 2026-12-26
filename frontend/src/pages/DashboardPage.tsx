@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client';
 import { BATCH_STATUS_META, formatBatchCode } from '../components/BatchesSubNav';
+import { RecipeLogo } from '../components/RecipeLogo';
 import { SrmSwatch } from '../components/SrmSwatch';
 import { DEFAULT_UNITS, formatQuantity, formatTemp, formatVolume } from '../lib/units';
 
@@ -185,7 +186,7 @@ export function DashboardPage() {
                   </div>
                   {ab ? (
                     <div className="mt-2 flex items-start gap-2">
-                      <SrmSwatch srm={ab.target_color_srm} />
+                      <RecipeLogo logoUrl={ab.logo_url} name={ab.name} srm={ab.target_color_srm} size="md" />
                       <div className="min-w-0 flex-1">
                         <div className="text-sm font-semibold text-slate-100 truncate">{ab.name}</div>
                         <div className="text-xs text-slate-400 flex flex-wrap gap-x-2">
@@ -310,7 +311,7 @@ export function DashboardPage() {
                 className="bg-slate-950/70 border border-slate-800 hover:border-amber-500/40 rounded-xl p-4 transition-colors block"
               >
                 <div className="flex items-start gap-3">
-                  <SrmSwatch srm={r.color_srm} />
+                  <RecipeLogo logoUrl={r.logo_url} name={r.name} srm={r.color_srm} size="md" />
                   <div className="min-w-0 flex-1">
                     <div className="font-semibold text-sm truncate">{r.name}</div>
                     <div className="text-xs text-slate-400 truncate">{r.style_name || 'Custom Style'}</div>

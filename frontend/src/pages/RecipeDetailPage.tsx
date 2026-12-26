@@ -1,26 +1,33 @@
-import { useEffect, useState } from 'react';
+import { ChangeEvent, useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
+  BookOpen,
   CalendarClock,
   CheckCircle2,
   FileText,
+  ImagePlus,
   Pencil,
   Save,
   Scale,
   Trash2,
+  X,
 } from 'lucide-react';
 import { api } from '../api/client';
 import { RecipeDetailContent } from '../components/RecipeDetailContent';
-import { SrmSwatch } from '../components/SrmSwatch';
+import { ALLOWED_LOGO_ACCEPT, RecipeLogo, validateLogoFile } from '../components/RecipeLogo';
 import { DEFAULT_UNITS, formatVolume, galToMl, mlToGal } from '../lib/units';
+
+const WRITE_UP_MAX_LENGTH = 1000;
 
 export function RecipeDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const qc = useQueryClient();
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
 
   const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: api.getSettings });
   const prefs = settings?.units ?? DEFAULT_UNITS;
@@ -33,8 +40,17 @@ export function RecipeDetailPage() {
 
   const [scaleInput, setScaleInput] = useState('');
   const [showStockQty, setShowStockQty] = useState(false);
+
   const [notesDraft, setNotesDraft] = useState('');
   const [notesSaved, setNotesSaved] = useState(false);
+
+  const [editingWriteUp, setEditingWriteUp] = useState(false);
+  const [writeUpDraft, setWriteUpDraft] = useState('');
+  const [writeUpSaved, setWriteUpSaved] = useState(false);
+
+  const initialLogoWarning =
+    (location.state as { logoWarning?: string } | null)?.logoWarning ?? null;
+  const [logoError, setLogoError] = useState<string | null>(initialLogoWarning);
 
   useEffect(() => {
     if (recipe) {
@@ -42,31 +58,66 @@ export function RecipeDetailPage() {
     }
   }, [recipe?.id, recipe?.notes]);
 
+  useEffect(() => {
+    if (recipe && !editingWriteUp) {
+      setWriteUpDraft(recipe.write_up || '');
+    }
+  }, [recipe?.id, recipe?.write_up, editingWriteUp]);
+
+  const saveWriteUpMut = useMutation({
+    mutationFn: () => {
+      if (!recipe) throw new Error('Recipe not loaded');
+      return api.patchRecipeMetadata(recipe.id, { write_up: writeUpDraft });
+    },
+    onSuccess: (updated) => {
+      qc.setQueryData(['recipe', updated.id], updated);
+      qc.invalidateQueries({ queryKey: ['recipe', updated.id] });
+      qc.invalidateQueries({ queryKey: ['recipes'] });
+      setEditingWriteUp(false);
+      setWriteUpSaved(true);
+      setTimeout(() => setWriteUpSaved(false), 2500);
+    },
+  });
+
   const saveNotesMut = useMutation({
     mutationFn: () => {
       if (!recipe) throw new Error('Recipe not loaded');
-      return api.updateRecipe(recipe.id, {
-        source_library_id: recipe.source_library_id ?? null,
-        equipment_profile_id: recipe.equipment_profile_id ?? null,
-        name: recipe.name,
-        author: recipe.author,
-        style_name: recipe.style_name,
-        recipe_type: recipe.recipe_type,
-        status: recipe.status,
-        batch_size_ml: recipe.batch_size_ml,
-        boil_time_min: recipe.boil_time_min,
-        efficiency_pct: recipe.efficiency_pct,
-        recipe_spec: recipe.recipe_spec,
-        tags: recipe.tags ?? [],
-        rating: recipe.rating ?? null,
-        notes: notesDraft,
-      });
+      return api.patchRecipeMetadata(recipe.id, { notes: notesDraft });
     },
     onSuccess: (updated) => {
+      qc.setQueryData(['recipe', updated.id], updated);
       qc.invalidateQueries({ queryKey: ['recipe', updated.id] });
       qc.invalidateQueries({ queryKey: ['recipes'] });
       setNotesSaved(true);
       setTimeout(() => setNotesSaved(false), 2500);
+    },
+  });
+
+  const uploadLogoMut = useMutation({
+    mutationFn: (file: File) => api.uploadRecipeLogo(id!, file),
+    onSuccess: (updated) => {
+      setLogoError(null);
+      qc.setQueryData(['recipe', updated.id], updated);
+      qc.invalidateQueries({ queryKey: ['recipe', updated.id] });
+      qc.invalidateQueries({ queryKey: ['recipes'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
+    },
+    onError: (err: Error) => {
+      setLogoError(err.message || 'Failed to upload logo.');
+    },
+  });
+
+  const deleteLogoMut = useMutation({
+    mutationFn: () => api.deleteRecipeLogo(id!),
+    onSuccess: (updated) => {
+      setLogoError(null);
+      qc.setQueryData(['recipe', updated.id], updated);
+      qc.invalidateQueries({ queryKey: ['recipe', updated.id] });
+      qc.invalidateQueries({ queryKey: ['recipes'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
+    },
+    onError: (err: Error) => {
+      setLogoError(err.message || 'Failed to remove logo.');
     },
   });
 
@@ -90,6 +141,19 @@ export function RecipeDetailPage() {
       navigate('/recipes');
     },
   });
+
+  const handleLogoFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const validationErr = validateLogoFile(file);
+    if (validationErr) {
+      setLogoError(validationErr);
+      return;
+    }
+    setLogoError(null);
+    uploadLogoMut.mutate(file);
+  };
 
   if (isLoading) {
     return <div className="text-slate-400 py-12 text-center">Loading recipe…</div>;
@@ -117,6 +181,8 @@ export function RecipeDetailPage() {
     prefs.unit_system === 'metric'
       ? (recipe.batch_size_ml / 1000).toFixed(1)
       : mlToGal(recipe.batch_size_ml).toFixed(1);
+  const logoBusy = uploadLogoMut.isPending || deleteLogoMut.isPending;
+  const hasWriteUp = Boolean((recipe.write_up || '').trim());
 
   return (
     <div className="space-y-4 max-w-3xl mx-auto">
@@ -169,49 +235,189 @@ export function RecipeDetailPage() {
         </div>
       </div>
 
-      {/* Recipe Detail Card — matches Recipe Library Detail format & style */}
+      {/* Recipe Detail Card */}
       <div className="bg-slate-900 border border-slate-700 rounded-2xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <SrmSwatch srm={recipe.color_srm} size="lg" />
-            <div className="min-w-0">
-              <h1 className="font-bold text-lg truncate">{recipe.name}</h1>
-              <p className="text-xs text-slate-400 truncate">
-                {bjcp?.code ? `${bjcp.code} · ` : ''}
-                {bjcp?.name || recipe.style_name || 'No style'} · {recipe.author || 'Big Trees Brewing'} ·{' '}
-                {formatVolume(recipe.batch_size_ml, prefs)}
-              </p>
+        <div className="px-5 py-4 border-b border-slate-800 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <RecipeLogo logoUrl={recipe.logo_url} name={recipe.name} srm={recipe.color_srm} size="lg" />
+              <div className="min-w-0 space-y-1">
+                <h1 className="font-bold text-lg truncate">{recipe.name}</h1>
+                <p className="text-xs text-slate-400 truncate">
+                  {bjcp?.code ? `${bjcp.code} · ` : ''}
+                  {bjcp?.name || recipe.style_name || 'No style'} · {recipe.author || 'Big Trees Brewing'} ·{' '}
+                  {formatVolume(recipe.batch_size_ml, prefs)}
+                </p>
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  <input
+                    ref={logoInputRef}
+                    type="file"
+                    accept={ALLOWED_LOGO_ACCEPT}
+                    onChange={handleLogoFileChange}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={logoBusy}
+                    onClick={() => logoInputRef.current?.click()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-xs font-medium text-slate-200 border border-slate-700"
+                  >
+                    <ImagePlus className="w-3.5 h-3.5 text-amber-400" />
+                    {uploadLogoMut.isPending
+                      ? 'Uploading…'
+                      : recipe.logo_url
+                      ? 'Change Logo'
+                      : 'Upload Logo'}
+                  </button>
+                  {recipe.logo_url && (
+                    <button
+                      type="button"
+                      disabled={logoBusy}
+                      onClick={() => deleteLogoMut.mutate()}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs text-rose-400 hover:bg-rose-500/10 disabled:opacity-50"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      {deleteLogoMut.isPending ? 'Removing…' : 'Remove'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {sr && sr.total_count > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowStockQty((v) => !v)}
+                  aria-pressed={showStockQty}
+                  title={showStockQty ? 'Click to hide stock quantities' : 'Click to show stock quantities'}
+                  className={`inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full transition-colors cursor-pointer ${
+                    sr.status === 'in_stock'
+                      ? `bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 ${showStockQty ? 'ring-1 ring-emerald-400/60' : ''}`
+                      : `bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 ${showStockQty ? 'ring-1 ring-amber-400/60' : ''}`
+                  }`}
+                >
+                  {sr.status === 'in_stock' ? (
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  ) : (
+                    <AlertCircle className="w-3.5 h-3.5" />
+                  )}
+                  {sr.matched_count}/{sr.total_count} in stock
+                </button>
+              )}
+              <span className="text-[11px] uppercase font-bold px-2.5 py-1 rounded-full bg-slate-800 text-slate-300">
+                {recipe.status.replace('_', ' ')}
+              </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            {sr && sr.total_count > 0 && (
+          {logoError && (
+            <div className="text-xs text-rose-300 bg-rose-950/40 border border-rose-500/30 rounded-lg px-3 py-2 flex items-center justify-between gap-2">
+              <span>{logoError}</span>
               <button
                 type="button"
-                onClick={() => setShowStockQty((v) => !v)}
-                aria-pressed={showStockQty}
-                title={showStockQty ? 'Click to hide stock quantities' : 'Click to show stock quantities'}
-                className={`inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full transition-colors cursor-pointer ${
-                  sr.status === 'in_stock'
-                    ? `bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 ${showStockQty ? 'ring-1 ring-emerald-400/60' : ''}`
-                    : `bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 ${showStockQty ? 'ring-1 ring-amber-400/60' : ''}`
-                }`}
+                onClick={() => setLogoError(null)}
+                className="text-rose-400 hover:text-rose-200"
+                aria-label="Dismiss logo error"
               >
-                {sr.status === 'in_stock' ? (
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                ) : (
-                  <AlertCircle className="w-3.5 h-3.5" />
-                )}
-                {sr.matched_count}/{sr.total_count} in stock
+                <X className="w-3.5 h-3.5" />
               </button>
-            )}
-            <span className="text-[11px] uppercase font-bold px-2.5 py-1 rounded-full bg-slate-800 text-slate-300">
-              {recipe.status.replace('_', ' ')}
-            </span>
-          </div>
+            </div>
+          )}
         </div>
 
         <div className="p-5 space-y-5">
+          {/* Short Write-Up Section (visible only on My Recipe Details) */}
+          {editingWriteUp ? (
+            <div className="bg-slate-950/70 border border-amber-500/30 rounded-xl p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs uppercase font-semibold text-amber-300 inline-flex items-center gap-1.5">
+                  <BookOpen className="w-3.5 h-3.5" /> Short Write-Up
+                </h3>
+                <span className="text-[11px] font-mono text-slate-400">
+                  {writeUpDraft.length} / {WRITE_UP_MAX_LENGTH}
+                </span>
+              </div>
+              <textarea
+                rows={3}
+                maxLength={WRITE_UP_MAX_LENGTH}
+                value={writeUpDraft}
+                onChange={(e) => setWriteUpDraft(e.target.value)}
+                placeholder="Write a concise description of this beer — aroma, flavor profile, inspiration, or tasting blurb…"
+                className="w-full px-3 py-2.5 bg-slate-900 border border-slate-800 focus:border-amber-500/60 outline-none rounded-xl text-sm text-slate-200 placeholder:text-slate-500"
+              />
+              {saveWriteUpMut.isError && (
+                <p className="text-xs text-rose-400">
+                  {(saveWriteUpMut.error as Error)?.message || 'Failed to save write-up.'}
+                </p>
+              )}
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={saveWriteUpMut.isPending}
+                  onClick={() => {
+                    setWriteUpDraft(recipe.write_up || '');
+                    setEditingWriteUp(false);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-300"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={saveWriteUpMut.isPending}
+                  onClick={() => saveWriteUpMut.mutate()}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-semibold text-xs"
+                >
+                  <Save className="w-3.5 h-3.5" /> {saveWriteUpMut.isPending ? 'Saving…' : 'Save Write-Up'}
+                </button>
+              </div>
+            </div>
+          ) : hasWriteUp ? (
+            <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs uppercase font-semibold text-slate-400 inline-flex items-center gap-1.5">
+                  <BookOpen className="w-3.5 h-3.5 text-amber-400" /> Short Write-Up
+                </h3>
+                <div className="flex items-center gap-2">
+                  {writeUpSaved && (
+                    <span className="text-xs text-emerald-400 font-medium">Saved!</span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWriteUpDraft(recipe.write_up || '');
+                      setEditingWriteUp(true);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-800 text-xs font-medium text-slate-300"
+                  >
+                    <Pencil className="w-3 h-3" /> Edit
+                  </button>
+                </div>
+              </div>
+              <p className="text-sm text-slate-200 leading-relaxed whitespace-pre-line">
+                {recipe.write_up}
+              </p>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-3 bg-slate-950/40 border border-dashed border-slate-800 rounded-xl px-4 py-2.5">
+              <span className="text-xs text-slate-400 inline-flex items-center gap-1.5">
+                <BookOpen className="w-3.5 h-3.5 text-slate-500" />
+                No short write-up yet for this recipe.
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setWriteUpDraft('');
+                  setEditingWriteUp(true);
+                }}
+                className="text-xs font-semibold text-amber-400 hover:text-amber-300 shrink-0"
+              >
+                + Add a short write-up
+              </button>
+            </div>
+          )}
+
           <RecipeDetailContent
             recipe_spec={recipe.recipe_spec}
             style_name={recipe.style_name}
@@ -226,11 +432,11 @@ export function RecipeDetailPage() {
             showStockQty={showStockQty}
           />
 
-          {/* Notes Section */}
+          {/* Brewing Notes Section */}
           <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-xs uppercase font-semibold text-slate-400 inline-flex items-center gap-1.5">
-                <FileText className="w-3.5 h-3.5 text-amber-400" /> Notes
+                <FileText className="w-3.5 h-3.5 text-amber-400" /> Brewing Notes
               </h3>
               <div className="flex items-center gap-2">
                 {notesSaved && (

@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { ChangeEvent, useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Plus, Save, Trash2 } from 'lucide-react';
+import { ArrowLeft, ImagePlus, Plus, Save, Trash2, X } from 'lucide-react';
 import { api, RecipeCalculationResult, RecipeSpec } from '../api/client';
+import { ALLOWED_LOGO_ACCEPT, RecipeLogo, validateLogoFile } from '../components/RecipeLogo';
 import { SrmSwatch } from '../components/SrmSwatch';
 import {
   cToF,
@@ -53,9 +54,14 @@ export function RecipeEditorPage() {
   const [batchSizeMl, setBatchSizeMl] = useState<number>(18927.06);
   const [efficiencyPct, setEfficiencyPct] = useState<number>(77.0);
   const [boilTimeMin, setBoilTimeMin] = useState<number>(60);
+  const [writeUp, setWriteUp] = useState('');
   const [notes, setNotes] = useState('');
   const [spec, setSpec] = useState<RecipeSpec>(EMPTY_SPEC);
   const [calc, setCalc] = useState<RecipeCalculationResult | null>(null);
+  const [pendingLogoFile, setPendingLogoFile] = useState<File | null>(null);
+  const [pendingLogoPreviewUrl, setPendingLogoPreviewUrl] = useState<string | null>(null);
+  const [logoError, setLogoError] = useState<string | null>(null);
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (existing) {
@@ -67,6 +73,7 @@ export function RecipeEditorPage() {
       setBatchSizeMl(existing.batch_size_ml);
       setEfficiencyPct(existing.efficiency_pct);
       setBoilTimeMin(existing.boil_time_min);
+      setWriteUp(existing.write_up || '');
       setNotes(existing.notes);
       setSpec(existing.recipe_spec);
     } else if (isNew && equipmentList.length > 0 && !equipmentId) {
@@ -76,6 +83,16 @@ export function RecipeEditorPage() {
       setEfficiencyPct(def.brewhouse_efficiency_pct);
     }
   }, [existing, isNew, equipmentList]);
+
+  useEffect(() => {
+    if (!pendingLogoFile) {
+      setPendingLogoPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(pendingLogoFile);
+    setPendingLogoPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [pendingLogoFile]);
 
   // Real-time brewing calculation
   useEffect(() => {
@@ -93,6 +110,51 @@ export function RecipeEditorPage() {
     return () => clearTimeout(timer);
   }, [spec, batchSizeMl, efficiencyPct, boilTimeMin, equipmentId]);
 
+  const uploadLogoMut = useMutation({
+    mutationFn: (file: File) => api.uploadRecipeLogo(id!, file),
+    onSuccess: (updated) => {
+      setLogoError(null);
+      qc.setQueryData(['recipe', updated.id], updated);
+      qc.invalidateQueries({ queryKey: ['recipe', updated.id] });
+      qc.invalidateQueries({ queryKey: ['recipes'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
+    },
+    onError: (err: Error) => {
+      setLogoError(err.message || 'Failed to upload logo.');
+    },
+  });
+
+  const deleteLogoMut = useMutation({
+    mutationFn: () => api.deleteRecipeLogo(id!),
+    onSuccess: (updated) => {
+      setLogoError(null);
+      qc.setQueryData(['recipe', updated.id], updated);
+      qc.invalidateQueries({ queryKey: ['recipe', updated.id] });
+      qc.invalidateQueries({ queryKey: ['recipes'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
+    },
+    onError: (err: Error) => {
+      setLogoError(err.message || 'Failed to remove logo.');
+    },
+  });
+
+  const handleLogoFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const validationErr = validateLogoFile(file);
+    if (validationErr) {
+      setLogoError(validationErr);
+      return;
+    }
+    setLogoError(null);
+    if (isNew) {
+      setPendingLogoFile(file);
+    } else {
+      uploadLogoMut.mutate(file);
+    }
+  };
+
   const saveMut = useMutation({
     mutationFn: async () => {
       const payload = {
@@ -105,17 +167,38 @@ export function RecipeEditorPage() {
         boil_time_min: boilTimeMin,
         efficiency_pct: efficiencyPct,
         recipe_spec: { ...spec, boil_time_min: boilTimeMin },
+        write_up: writeUp,
         notes,
-        tags: [],
+        tags: existing?.tags ?? [],
+        rating: existing?.rating ?? null,
       };
-      if (isNew) return api.createRecipe(payload);
-      return api.updateRecipe(id!, payload);
+      if (isNew) {
+        const created = await api.createRecipe(payload);
+        if (pendingLogoFile) {
+          try {
+            const withLogo = await api.uploadRecipeLogo(created.id, pendingLogoFile);
+            return { recipe: withLogo, logoWarning: null as string | null };
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : 'Logo upload failed.';
+            return {
+              recipe: created,
+              logoWarning: `Recipe was saved, but logo upload failed (${msg}). You can upload it below.`,
+            };
+          }
+        }
+        return { recipe: created, logoWarning: null as string | null };
+      }
+      const updated = await api.updateRecipe(id!, payload);
+      return { recipe: updated, logoWarning: null as string | null };
     },
-    onSuccess: (saved) => {
+    onSuccess: ({ recipe: saved, logoWarning }) => {
       qc.invalidateQueries({ queryKey: ['recipes'] });
       qc.invalidateQueries({ queryKey: ['recipe', saved.id] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
-      navigate(`/recipes/${saved.id}`, { replace: isNew });
+      navigate(`/recipes/${saved.id}`, {
+        replace: isNew,
+        state: logoWarning ? { logoWarning } : undefined,
+      });
     },
   });
 
@@ -235,6 +318,86 @@ export function RecipeEditorPage() {
               <label className="block text-xs text-slate-400 mb-1">Boil (min)</label>
               <input type="number" step="5" value={boilTimeMin} onChange={(e) => setBoilTimeMin(parseInt(e.target.value) || 60)} className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl font-mono" />
             </div>
+          </div>
+
+          {/* Recipe Logo */}
+          <div className="sm:col-span-2 pt-2 border-t border-slate-800/80 space-y-2">
+            <label className="block text-xs text-slate-400">Recipe Logo</label>
+            <div className="flex flex-wrap items-center gap-3">
+              <RecipeLogo
+                logoUrl={isNew ? pendingLogoPreviewUrl : existing?.logo_url}
+                name={name || 'Recipe'}
+                srm={calc?.color_srm ?? existing?.color_srm}
+                size="lg"
+              />
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    ref={logoInputRef}
+                    type="file"
+                    accept={ALLOWED_LOGO_ACCEPT}
+                    onChange={handleLogoFileChange}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={uploadLogoMut.isPending || deleteLogoMut.isPending}
+                    onClick={() => logoInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-xs font-medium text-slate-200 border border-slate-700"
+                  >
+                    <ImagePlus className="w-3.5 h-3.5 text-amber-400" />
+                    {uploadLogoMut.isPending
+                      ? 'Uploading…'
+                      : (isNew ? pendingLogoFile : existing?.logo_url)
+                      ? 'Change Logo'
+                      : 'Upload Logo'}
+                  </button>
+                  {(isNew ? Boolean(pendingLogoFile) : Boolean(existing?.logo_url)) && (
+                    <button
+                      type="button"
+                      disabled={uploadLogoMut.isPending || deleteLogoMut.isPending}
+                      onClick={() => {
+                        setLogoError(null);
+                        if (isNew) {
+                          setPendingLogoFile(null);
+                        } else {
+                          deleteLogoMut.mutate();
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs text-rose-400 hover:bg-rose-500/10 disabled:opacity-50"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      {deleteLogoMut.isPending ? 'Removing…' : 'Remove'}
+                    </button>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  PNG, JPEG, WebP, or GIF up to 2 MB. Shown on My Recipes cards and Dashboard kegs.
+                </p>
+              </div>
+            </div>
+            {logoError && (
+              <p className="text-xs text-rose-400">{logoError}</p>
+            )}
+          </div>
+
+          {/* Short Write-Up */}
+          <div className="sm:col-span-2 pt-2 border-t border-slate-800/80 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="block text-xs text-slate-400">Short Write-Up</label>
+              <span className="text-[11px] font-mono text-slate-500">{writeUp.length} / 1000</span>
+            </div>
+            <textarea
+              rows={3}
+              maxLength={1000}
+              value={writeUp}
+              onChange={(e) => setWriteUp(e.target.value)}
+              placeholder="Concise description of this beer — aroma, flavor profile, or inspiration…"
+              className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm"
+            />
+            <p className="text-[11px] text-slate-500">
+              Displayed on the My Recipe Details page — distinct from technical brewing notes below.
+            </p>
           </div>
       </div>
 

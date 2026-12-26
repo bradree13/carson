@@ -527,6 +527,7 @@ def get_recipe_details(recipe_id: str, source: str = "recipes") -> types.CallToo
             },
             "mash_steps": spec_dict.get("mash_steps", []),
             "fermentation_steps": spec_dict.get("fermentation_steps", []),
+            **({"write_up": row["write_up"]} if source == "recipes" else {}),
             "notes": row["notes"],
         }
     )
