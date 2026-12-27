@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import argparse
+from datetime import date
 import json
 import logging
 import os
+import re
 import sys
 from typing import Any
 
@@ -30,8 +32,10 @@ from carson.importers.suppliers import (
     validate_allowed_vendor_url,
 )
 from carson.importers.vendor_search import search_preferred_vendors
+from carson.engine.batch_service import resolve_local_date
 from carson.routers.inventory import _insert_inventory_record, _preview_to_inventory_in
 from carson.routers.recipes import _compute_stock_readiness, _get_equipment_dict
+from carson.routers.schedule import _load_persisted_schedule
 from carson.schemas import RecipeSpec
 
 # Keep stdio stdout completely clean for JSON-RPC frames — log strictly to stderr
@@ -75,6 +79,28 @@ def _require_writes(tool_name: str) -> types.CallToolResult | None:
     return None
 
 
+def _days_since(iso_str: str | None, today: date) -> int | None:
+    if not iso_str:
+        return None
+    try:
+        d = date.fromisoformat(iso_str[:10])
+        return max(0, (today - d).days)
+    except ValueError:
+        return None
+
+
+def _normalize_recipe_name(name: str | None) -> str:
+    return re.sub(r"\s+", " ", (name or "").strip()).lower()
+
+
+def _keg_sort_key(keg: dict[str, Any]) -> tuple[int, str, str]:
+    ab = keg.get("active_batch")
+    beer_name = (ab.get("name") if ab else (keg.get("name") or "")).strip()
+    has_beer = bool(ab is not None or beer_name)
+    code = (keg.get("vessel_code") or "").lower()
+    return (0 if has_beer else 1, beer_name.lower() if has_beer else code, code)
+
+
 def _load_approved_vendors() -> list[dict[str, Any]]:
     with get_db() as conn:
         rows = conn.execute("SELECT * FROM vendors ORDER BY priority_rank ASC, name ASC").fetchall()
@@ -114,9 +140,11 @@ mcp = MCPServer(
     title="Carson — Big Trees Brewing",
     version=__version__,
     instructions=(
-        "Carson is Big Trees Brewing's self-hosted brewery manager. Use these workflow tools to inspect "
-        "recipes, check inventory stock and locations, search approved homebrew vendors, and preview "
-        "ingredient conversions. Write tools require '--allow-writes' or CARSON_MCP_ALLOW_WRITES=1."
+        "Carson is Big Trees Brewing's self-hosted brewery manager. Use these workflow tools to check "
+        "inventory stock and storage locations, read My Recipes and the Recipe Library with BrewZilla "
+        "water plans, inspect the Brew Schedule and ingredient shortages, check Kegs & Fermenters cellar "
+        "status (tap list, active batches, fermentation readings), and search approved homebrew vendors. "
+        "Write tools require '--allow-writes' or CARSON_MCP_ALLOW_WRITES=1."
     ),
 )
 
@@ -139,11 +167,39 @@ def brewery_overview() -> types.CallToolResult:
             r["category"]: r["cnt"]
             for r in conn.execute("SELECT category, COUNT(*) AS cnt FROM inventory_items GROUP BY category").fetchall()
         }
+        today_iso = date.today().isoformat()
+        scheduled_cnt = conn.execute(
+            """
+            SELECT COUNT(*) FROM batches
+            WHERE status IN ('scheduled', 'ready_to_prep')
+              AND inventory_deducted_at IS NULL
+              AND (scheduled_brew_date IS NULL OR scheduled_brew_date >= ?)
+            """,
+            (today_iso,),
+        ).fetchone()[0]
+        fermenting_cnt = conn.execute("SELECT COUNT(*) FROM batches WHERE status = 'fermenting'").fetchone()[0]
+        serving_cnt = conn.execute("SELECT COUNT(*) FROM batches WHERE status = 'serving'").fetchone()[0]
+        pending_orders_cnt = conn.execute(
+            "SELECT COUNT(*) FROM order_items WHERE status IN ('needed', 'ordered')"
+        ).fetchone()[0]
+        active_by_vessel: dict[str, str] = {}
+        for r in conn.execute(
+            """
+            SELECT fermenter_vessel_id AS vid, name FROM batches
+            WHERE status = 'fermenting' AND fermenter_vessel_id IS NOT NULL
+            UNION ALL
+            SELECT keg_vessel_id AS vid, name FROM batches
+            WHERE status = 'serving' AND keg_vessel_id IS NOT NULL
+            """
+        ).fetchall():
+            active_by_vessel[r["vid"]] = r["name"]
+
         vessels = [
             {
                 "vessel_code": r["vessel_code"],
                 "type": r["vessel_type"],
                 "name": r["name"],
+                "beer_name": active_by_vessel.get(r["id"]) or r["name"] or "",
                 "status": r["status"],
                 "tap_slot": r["tap_slot"],
             }
@@ -186,6 +242,10 @@ def brewery_overview() -> types.CallToolResult:
                 "my_recipes": rec_cnt,
                 "inventory_total": sum(inv_cats.values()),
                 "inventory_by_category": inv_cats,
+                "scheduled_batches": int(scheduled_cnt),
+                "active_fermenting": int(fermenting_cnt),
+                "serving_kegs": int(serving_cnt),
+                "pending_order_items": int(pending_orders_cnt),
             },
             "approved_vendors": vendors,
             "vessels": vessels,
@@ -202,6 +262,7 @@ def search_inventory(
     query: str = "",
     category: str = "all",
     location: str = "",
+    in_stock_only: bool = False,
     low_stock_only: bool = False,
     limit: int = 25,
     offset: int = 0,
@@ -226,6 +287,8 @@ def search_inventory(
         like = f"%{query.strip().lower()}%"
         clauses.append("(LOWER(name) LIKE ? OR LOWER(manufacturer_brand) LIKE ? OR LOWER(supplier_name) LIKE ? OR LOWER(location_text) LIKE ?)")
         params.extend([like, like, like, like])
+    if in_stock_only:
+        clauses.append("quantity > 0")
     if low_stock_only:
         clauses.append("reorder_threshold IS NOT NULL AND quantity <= reorder_threshold")
 
@@ -565,6 +628,342 @@ async def check_recipe_inventory_conversion(
         skip_vendor_search=skip_vendor_search,
     )
     return _ok(preview.model_dump())
+
+
+@mcp.tool(
+    title="Get Brew Schedule",
+    annotations=types.ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+)
+def get_brew_schedule(
+    include_ingredient_impacts: bool = True,
+    shortages_only: bool = False,
+    include_past_brews: bool = True,
+    local_date: str = "",
+) -> types.CallToolResult:
+    """Read Big Trees Brewing's Brew Schedule: upcoming scheduled brews (chronological), past unstarted brews, batch readiness, and live aggregated ingredient impacts & shortages."""
+    init_db()
+    date_arg = local_date.strip()
+    if date_arg:
+        if len(date_arg) != 10:
+            return _err("Parameter 'local_date' must be in YYYY-MM-DD format (or empty for today).")
+        try:
+            date.fromisoformat(date_arg)
+        except ValueError:
+            return _err(f"Invalid local_date '{date_arg}'. Use YYYY-MM-DD format (or empty for today).")
+    today_local = resolve_local_date(date_arg or None)
+
+    with get_db() as conn:
+        sched = _load_persisted_schedule(conn, today_local)
+
+    current_items = [
+        {
+            "id": e.id,
+            "batch_number": e.batch_number,
+            "recipe_id": e.recipe_id,
+            "recipe_name": e.recipe_name,
+            "style_name": e.style_name,
+            "scheduled_brew_date": e.scheduled_brew_date,
+            "status": e.status,
+            "target_og": e.target_og,
+            "target_abv_pct": e.target_abv_pct,
+            "target_ibu": e.target_ibu,
+            "target_color_srm": e.target_color_srm,
+        }
+        for e in sched.current_schedule
+    ]
+
+    past_items = (
+        [
+            {
+                "id": e.id,
+                "batch_number": e.batch_number,
+                "recipe_id": e.recipe_id,
+                "recipe_name": e.recipe_name,
+                "style_name": e.style_name,
+                "scheduled_brew_date": e.scheduled_brew_date,
+                "status": e.status,
+            }
+            for e in sched.past_brews
+        ]
+        if include_past_brews
+        else []
+    )
+
+    impacts_out: list[dict[str, Any]] = []
+    if include_ingredient_impacts:
+        for imp in sched.ingredient_impacts:
+            if shortages_only and not imp.has_shortage:
+                continue
+            impacts_out.append(
+                {
+                    "ingredient_name": imp.ingredient_name,
+                    "category": imp.category,
+                    "inventory_item_id": imp.inventory_item_id,
+                    "unit_kind": imp.unit_kind,
+                    "required": _format_qty_human(imp.total_required, imp.unit_kind, imp.category),
+                    "on_hand": _format_qty_human(imp.on_hand_quantity, imp.unit_kind, imp.category),
+                    "net_remaining": _format_qty_human(imp.net_remaining, imp.unit_kind, imp.category),
+                    "shortage": _format_qty_human(imp.shortage_quantity, imp.unit_kind, imp.category)
+                    if imp.has_shortage
+                    else "0",
+                    "required_canonical": imp.total_required,
+                    "on_hand_canonical": imp.on_hand_quantity,
+                    "shortage_canonical": imp.shortage_quantity,
+                    "has_shortage": imp.has_shortage,
+                    "location": imp.location_text,
+                    "supplier_name": imp.supplier_name,
+                    "supplier_url": imp.supplier_url,
+                    "contributions": [
+                        {
+                            "recipe_name": c.recipe_name,
+                            "scheduled_brew_date": c.scheduled_brew_date,
+                            "required": _format_qty_human(c.required_quantity, imp.unit_kind, imp.category),
+                            "required_canonical": c.required_quantity,
+                        }
+                        for c in imp.contributions
+                    ],
+                }
+            )
+
+    ready_cnt = sum(1 for e in sched.current_schedule if e.status == "ready_to_prep")
+    return _ok(
+        {
+            "today_local_date": sched.today_local_date,
+            "summary": {
+                "scheduled_count": len(sched.current_schedule),
+                "ready_to_prep_count": ready_cnt,
+                "needs_ingredients_count": len(sched.current_schedule) - ready_cnt,
+                "past_brews_count": len(sched.past_brews),
+                "total_ingredient_impacts": len(sched.ingredient_impacts),
+                "shortage_count": sched.shortage_count,
+            },
+            "current_schedule": current_items,
+            "past_brews": past_items,
+            "ingredient_impacts": impacts_out,
+        }
+    )
+
+
+@mcp.tool(
+    title="Get Kegs & Fermenters Status",
+    annotations=types.ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+)
+def get_vessels_status(
+    vessel_type: str = "all",
+    status: str = "all",
+    include_recent_readings: bool = True,
+) -> types.CallToolResult:
+    """Read live status of all Kegs and Fermenters: tap slots, active batches, days fermenting/on tap, latest gravity & temp readings, and manually labeled beers."""
+    init_db()
+    vtype = vessel_type.strip().lower()
+    vstatus = status.strip().lower()
+    valid_types = {"all", "fermenter", "keg"}
+    valid_statuses = {"all", "available", "in_use", "cleaning", "retired"}
+    if vtype not in valid_types:
+        return _err(f"Invalid vessel_type '{vessel_type}'. Choose one of: all, fermenter, keg.")
+    if vstatus not in valid_statuses:
+        return _err(f"Invalid status '{status}'. Choose one of: all, available, in_use, cleaning, retired.")
+
+    today = date.today()
+    with get_db() as conn:
+        ferm_batches = {
+            r["fermenter_vessel_id"]: dict(r)
+            for r in conn.execute(
+                """
+                SELECT b.id, b.batch_number, b.name, b.status, b.fermenter_vessel_id,
+                       b.fermentation_started_at, b.target_ferm_temp_c,
+                       b.target_og, b.actual_og, b.target_fg, b.target_abv_pct,
+                       b.target_ibu, b.target_color_srm, b.brew_day_notes,
+                       COALESCE(rec.style_name, '') AS style_name
+                FROM batches b
+                LEFT JOIN recipes rec ON rec.id = b.recipe_id
+                WHERE b.status = 'fermenting' AND b.fermenter_vessel_id IS NOT NULL
+                """
+            ).fetchall()
+        }
+        keg_batches = {
+            r["keg_vessel_id"]: dict(r)
+            for r in conn.execute(
+                """
+                SELECT b.id, b.batch_number, b.name, b.status, b.keg_vessel_id,
+                       b.kegged_at, b.actual_og, b.actual_fg, b.actual_abv_pct,
+                       b.target_abv_pct, b.carbonation_vol_co2, b.target_color_srm,
+                       b.tasting_notes, COALESCE(rec.style_name, '') AS style_name
+                FROM batches b
+                LEFT JOIN recipes rec ON rec.id = b.recipe_id
+                WHERE b.status = 'serving' AND b.keg_vessel_id IS NOT NULL
+                """
+            ).fetchall()
+        }
+
+        recipes_by_name: dict[str, dict[str, Any]] = {}
+        for r in conn.execute(
+            """
+            SELECT id, name, COALESCE(style_name, '') AS style_name, abv_pct, ibu, color_srm
+            FROM recipes
+            ORDER BY CASE WHEN status != 'archived' THEN 0 ELSE 1 END, updated_at DESC
+            """
+        ).fetchall():
+            key = _normalize_recipe_name(r["name"])
+            if key and key not in recipes_by_name:
+                recipes_by_name[key] = {
+                    "id": r["id"],
+                    "name": r["name"],
+                    "style_name": r["style_name"],
+                    "abv_pct": r["abv_pct"],
+                    "ibu": r["ibu"],
+                    "color_srm": r["color_srm"],
+                }
+
+        all_vessels = conn.execute("SELECT * FROM vessels ORDER BY vessel_type ASC, vessel_code ASC").fetchall()
+
+        fermenters_all: list[dict[str, Any]] = []
+        kegs_all: list[dict[str, Any]] = []
+
+        for row in all_vessels:
+            v = dict(row)
+            is_ferm = v["vessel_type"] == "fermenter"
+            ab = ferm_batches.get(v["id"]) if is_ferm else keg_batches.get(v["id"])
+            active_batch_out: dict[str, Any] | None = None
+
+            if ab is not None and is_ferm:
+                readings_rows = conn.execute(
+                    """
+                    SELECT recorded_at, gravity_sg, temperature_c, source, notes
+                    FROM fermentation_readings
+                    WHERE batch_id = ?
+                    ORDER BY recorded_at DESC
+                    LIMIT 5
+                    """,
+                    (ab["id"],),
+                ).fetchall()
+                latest = readings_rows[0] if readings_rows else None
+                active_batch_out = {
+                    "id": ab["id"],
+                    "batch_number": int(ab["batch_number"]),
+                    "name": ab["name"],
+                    "style_name": ab["style_name"],
+                    "status": ab["status"],
+                    "fermentation_started_at": ab["fermentation_started_at"],
+                    "days_fermenting": _days_since(ab.get("fermentation_started_at"), today),
+                    "target_ferm_temp_c": ab["target_ferm_temp_c"],
+                    "target_ferm_temp_f": round(c_to_f(float(ab["target_ferm_temp_c"])), 1)
+                    if ab["target_ferm_temp_c"] is not None
+                    else None,
+                    "target_og": ab["target_og"],
+                    "actual_og": ab["actual_og"],
+                    "target_fg": ab["target_fg"],
+                    "target_abv_pct": ab["target_abv_pct"],
+                    "target_ibu": ab["target_ibu"],
+                    "target_color_srm": ab["target_color_srm"],
+                    "latest_gravity_sg": latest["gravity_sg"] if latest else None,
+                    "latest_temp_c": latest["temperature_c"] if latest else None,
+                    "latest_temp_f": round(c_to_f(float(latest["temperature_c"])), 1)
+                    if latest and latest["temperature_c"] is not None
+                    else None,
+                    "latest_reading_at": latest["recorded_at"] if latest else None,
+                    "brew_day_notes": ab["brew_day_notes"] or "",
+                }
+                if include_recent_readings:
+                    active_batch_out["recent_readings"] = [
+                        {
+                            "recorded_at": rr["recorded_at"],
+                            "gravity_sg": rr["gravity_sg"],
+                            "temperature_c": rr["temperature_c"],
+                            "temperature_f": round(c_to_f(float(rr["temperature_c"])), 1)
+                            if rr["temperature_c"] is not None
+                            else None,
+                            "source": rr["source"],
+                            "notes": rr["notes"] or "",
+                        }
+                        for rr in readings_rows
+                    ]
+            elif ab is not None and not is_ferm:
+                active_batch_out = {
+                    "id": ab["id"],
+                    "batch_number": int(ab["batch_number"]),
+                    "name": ab["name"],
+                    "style_name": ab["style_name"],
+                    "status": ab["status"],
+                    "kegged_at": ab["kegged_at"],
+                    "days_on_tap": _days_since(ab.get("kegged_at"), today),
+                    "actual_og": ab["actual_og"],
+                    "actual_fg": ab["actual_fg"],
+                    "actual_abv_pct": ab["actual_abv_pct"],
+                    "target_abv_pct": ab["target_abv_pct"],
+                    "carbonation_vol_co2": ab["carbonation_vol_co2"],
+                    "target_color_srm": ab["target_color_srm"],
+                    "tasting_notes": ab["tasting_notes"] or "",
+                }
+
+            label_name = (v.get("name") or "").strip()
+            beer_name = (active_batch_out["name"] if active_batch_out else label_name).strip()
+            matched_recipe = None
+            if active_batch_out is None and label_name:
+                matched_recipe = recipes_by_name.get(_normalize_recipe_name(label_name))
+
+            entry = {
+                "id": v["id"],
+                "vessel_code": v["vessel_code"],
+                "vessel_type": v["vessel_type"],
+                "status": v["status"],
+                "tap_slot": v["tap_slot"],
+                "label_name": label_name,
+                "beer_name": beer_name,
+                "has_beer": bool(active_batch_out is not None or label_name),
+                "capacity_gal": round(ml_to_gal(float(v["capacity_ml"])), 2),
+                "capacity_ml": round(float(v["capacity_ml"]), 2),
+                "notes": v.get("notes") or "",
+                "active_batch": active_batch_out,
+                "matched_recipe": matched_recipe,
+            }
+            if is_ferm:
+                fermenters_all.append(entry)
+            else:
+                kegs_all.append(entry)
+
+    kegs_all.sort(
+        key=lambda k: _keg_sort_key(
+            {
+                "vessel_code": k["vessel_code"],
+                "name": k["label_name"],
+                "active_batch": k["active_batch"],
+            }
+        )
+    )
+
+    def _summarize(items: list[dict[str, Any]], include_tap: bool = False) -> dict[str, int]:
+        out = {
+            "total": len(items),
+            "in_use": sum(1 for x in items if x["status"] == "in_use"),
+            "available": sum(1 for x in items if x["status"] == "available"),
+            "cleaning": sum(1 for x in items if x["status"] == "cleaning"),
+            "retired": sum(1 for x in items if x["status"] == "retired"),
+            "with_beer": sum(1 for x in items if x["has_beer"]),
+        }
+        if include_tap:
+            out["on_tap"] = sum(1 for x in items if bool(x["tap_slot"]) and x["has_beer"])
+        return out
+
+    fermenters_filtered = [
+        x for x in fermenters_all if (vtype in ("all", "fermenter")) and (vstatus == "all" or x["status"] == vstatus)
+    ]
+    kegs_filtered = [
+        x for x in kegs_all if (vtype in ("all", "keg")) and (vstatus == "all" or x["status"] == vstatus)
+    ]
+
+    return _ok(
+        {
+            "as_of_date": today.isoformat(),
+            "filters": {"vessel_type": vtype, "status": vstatus},
+            "summary": {
+                "fermenters": _summarize(fermenters_all),
+                "kegs": _summarize(kegs_all, include_tap=True),
+            },
+            "fermenters": fermenters_filtered,
+            "kegs": kegs_filtered,
+        }
+    )
 
 
 # ---------------------------------------------------------------------------

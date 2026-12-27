@@ -2,9 +2,9 @@
 
 **Project:** Carson (Big Trees Brewing Management System)  
 **Repository:** `skullcreak/carson`  
-**Version:** 1.10  
-**Date:** December 24, 2026  
-**Status:** Active — Phase 1 & Phase 2 Implemented & Live (`https://carson.treehouse.gotabot.ai/`); Dark Beer Visual Theme & MoreBeer All-Grain Kit PDF Importer Specified
+**Version:** 1.11  
+**Date:** December 26, 2026  
+**Status:** Active — Phase 1 & Phase 2 Implemented & Live (`https://carson.treehouse.gotabot.ai/`); Carson MCP Server Expanded for Inventory, Recipes, Brew Schedule, and Kegs/Fermenters Status
 
 ---
 
@@ -339,7 +339,7 @@ Carson is designed as a **Responsive Progressive Web App (PWA)** with a single c
 * **Inventory** vendor-sourced management (editable Name with recipe propagation, locked Lovibond `°L` & Vendor URL, freeform Location, Specs, Ledger, printable 1.5"×1.5" QR labels) + Brewfather Inventory import.
 * **Library** (A–Z sorted, full BJCP Style / Mash / Fermentation / Misc / Water profiles + backfill) + Brewfather API/JSON/BeerXML/BeerJSON & **AHA** importers + **Antigravity (`agy`)** conversion with Lovibond ratings for recipe & suggested grains.
 * **My Recipes** (A–Z sorted, unified Library-style detail view with clickable vendor links, locations, clickable stock quantity toggle, inline editable Notes, and column-titled Recipe Editor) + real-time brewing math engine.
-* **Carson MCP Server (`carson`)** with workflow tools and read-only default (`--allow-writes` gate) registered for Gotabot/Antigravity.
+* **Carson MCP Server (`carson`)** with read-only-default workflow tools covering Inventory (`search_inventory`, `get_inventory_item`), Recipes (`list_my_recipes`, `search_recipe_library`, `get_recipe_details`, `check_recipe_inventory_conversion`), Brew Schedule (`get_brew_schedule` with aggregated ingredient impacts & shortages), Kegs & Fermenters (`get_vessels_status` with active batches, tap slots, and fermentation readings), Brewery Overview (`brewery_overview`), and Approved Vendors (write tools gated behind `--allow-writes`), registered for Gotabot/Antigravity.
 
 ### Phase 2 — Full Batch Operations & Brew Day Execution
 * **Multi-Batch Brew Schedule** (plan multiple batches from My Recipes with internal Carson brew dates and zero external calendar integration; reorder & remove batches; explicit **Save / Cancel** draft editing; live aggregated ingredient totals & **red-highlighted inventory shortages**; automatic **Past Brews** list for dates `< today` with Delete & Change Brew Date to move back into Current Schedule) & Batch numbering/snapshotting.

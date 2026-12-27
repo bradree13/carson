@@ -2,9 +2,9 @@
 
 **Project:** Carson (Big Trees Brewing Management System)  
 **Repository:** `skullcreak/carson`  
-**Version:** 1.10  
-**Date:** December 24, 2026  
-**Status:** Phase 1 & Phase 2 Implemented & Live (`https://carson.treehouse.gotabot.ai/`, port `8085`); Section 7.3 Added for MoreBeer All-Grain Kit PDF Importer  
+**Version:** 1.11  
+**Date:** December 26, 2026  
+**Status:** Phase 1 & Phase 2 Implemented & Live (`https://carson.treehouse.gotabot.ai/`, port `8085`); Section 10.3 Updated for Expanded Carson MCP Server (Inventory, Recipes, Brew Schedule, Kegs & Fermenters)  
 **Related Document:** [PRD.md](./PRD.md)
 
 ---
@@ -1358,5 +1358,11 @@ carson/
 * **Persistence & Backups:** Single SQLite WAL database (`data/carson.db`) plus one-click online snapshot download (`GET /api/v1/backup/download`) in Settings.
 
 ### 10.3 MCP Server & Phase 3 Integration Hooks (Gotabot & Home Assistant)
-* **Carson MCP Server (`backend/carson/mcp_server.py`, server name `carson`):** Implemented stdio MCP server exposing workflow tools (`get_brewery_overview`, `search_inventory`, `search_recipe_library`, `list_my_recipes`, `calculate_recipe_metrics`, `check_recipe_inventory_conversion`, plus write tools gated behind `--allow-writes` / `CARSON_MCP_ALLOW_WRITES=1`). Shares the exact same `water_equations` settings, alphabetical sorting, and Antigravity Lovibond conversion engine as the REST API.
+* **Carson MCP Server (`backend/carson/mcp_server.py`, server name `carson`, entrypoint `carson-mcp`):** Implemented stdio/streamable-HTTP MCP server registered with Antigravity (`agy mcp add carson`) in least-privilege read-only default mode (`--allow-writes` / `CARSON_MCP_ALLOW_WRITES=1` gate for mutations), with flat schemas (zero `anyOf`/`oneOf`/`$ref`) and stderr-only logging. Exposes 13 workflow tools:
+  * **Overview:** `brewery_overview` (counts across inventory, recipes, batches, vessels, low stock, and approved vendors).
+  * **Inventory:** `search_inventory` (category, query, location, `in_stock_only`, `low_stock_only`, pagination) and `get_inventory_item` (full specs + recent ledger transactions).
+  * **Recipes:** `list_my_recipes` (with live stock readiness), `search_recipe_library`, `get_recipe_details` (specs, ingredients, mash/fermentation steps, BrewZilla water plan, write-up, notes), and `check_recipe_inventory_conversion`.
+  * **Brew Schedule:** `get_brew_schedule` (chronological current schedule, past unstarted brews, batch readiness, and live aggregated ingredient impacts & shortages via `schedule._load_persisted_schedule`).
+  * **Kegs & Fermenters:** `get_vessels_status` (filterable by `vessel_type` and `status`, returning fermenters and kegs with tap slots, capacity, active `fermenting`/`serving` batches, days fermenting / days on tap, latest & recent `fermentation_readings` in °F/°C, and recipe matching for manually labeled vessels).
+  * **Vendors & Gated Writes:** `search_approved_vendors`, `manage_approved_vendors` (`list` read-only; `add`/`delete`/`set_priority` gated), `add_inventory_from_vendor_url` (gated), and `update_inventory_stock_and_location` (gated; triggers live schedule readiness sync).
 * **Telemetry Ingestion Endpoint (Phase 3):** Planned `POST /api/v1/telemetry/{vessel_code}` to accept `{ gravity_sg, temperature_c, source }` from Home Assistant automations, TiltBridge, or RAPT Pill webhooks.

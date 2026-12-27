@@ -55,6 +55,14 @@ uv run carson-mcp
 uv run carson-mcp --allow-writes
 ```
 
+### Available Tools
+* **Overview:** `brewery_overview`
+* **Inventory:** `search_inventory` (supports `category`, `query`, `location`, `in_stock_only`, `low_stock_only`), `get_inventory_item`
+* **Recipes:** `list_my_recipes` (with live stock readiness), `search_recipe_library`, `get_recipe_details` (specs, ingredients, BrewZilla water plan, write-up), `check_recipe_inventory_conversion`
+* **Brew Schedule:** `get_brew_schedule` (chronological upcoming brews, past brews, readiness, aggregated ingredient impacts & shortages)
+* **Kegs & Fermenters:** `get_vessels_status` (tap slots, active batches, days fermenting/on tap, latest gravity & temp readings, manually labeled vessels)
+* **Vendors & Gated Writes (`--allow-writes`):** `search_approved_vendors`, `manage_approved_vendors`, `add_inventory_from_vendor_url`, `update_inventory_stock_and_location`
+
 ### Register with Antigravity (`agy`)
 ```bash
 # Read-only (recommended default)
